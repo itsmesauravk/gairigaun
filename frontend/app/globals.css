@@ -1,0 +1,469 @@
+@import "tailwindcss";
+@import "lenis/dist/lenis.css";
+
+/* -------------------------------------------------------------------------- */
+/*  Gairigaun Eco Regency — Design Tokens                                  */
+/* -------------------------------------------------------------------------- */
+
+:root {
+  color-scheme: light;
+
+  --primary: #275d08;
+  --on-primary: #ffffff;
+  --primary-container: #3f7622;
+  --on-primary-container: #bbfb96;
+  --secondary: #8f4d18;
+  --on-secondary: #ffffff;
+  --secondary-container: #fea86b;
+  --on-secondary-container: #773b04;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #93000a;
+  --background: #fbf9f5;
+  --on-background: #1b1c1a;
+  --surface: #fbf9f5;
+  --surface-dim: #dbdad6;
+  --surface-bright: #fbf9f5;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f5f3ef;
+  --surface-container: #efeeea;
+  --surface-container-high: #eae8e4;
+  --surface-container-highest: #e4e2de;
+  --on-surface: #1b1c1a;
+  --surface-variant: #dee5d3;
+  --on-surface-variant: #42493c;
+  --outline: #727a6a;
+  --outline-variant: #c1c9b8;
+  --inverse-surface: #30312e;
+  --inverse-on-surface: #f2f0ed;
+  --inverse-primary: #99d776;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --primary: #99d776;
+  --on-primary: #123800;
+  --primary-container: #3f7622;
+  --on-primary-container: #bbfb96;
+  --secondary: #ffb786;
+  --on-secondary: #502400;
+  --secondary-container: #743902;
+  --on-secondary-container: #faa568;
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --background: #131412;
+  --on-background: #e4e2de;
+  --surface: #131412;
+  --surface-dim: #131412;
+  --surface-bright: #393937;
+  --surface-container-lowest: #0e0e0c;
+  --surface-container-low: #1b1c1a;
+  --surface-container: #1f201e;
+  --surface-container-high: #2a2a28;
+  --surface-container-highest: #343532;
+  --on-surface: #e4e2de;
+  --surface-variant: #42493c;
+  --on-surface-variant: #c1c9b8;
+  --outline: #8c9383;
+  --outline-variant: #42493c;
+  --inverse-surface: #e4e2de;
+  --inverse-on-surface: #30312e;
+  --inverse-primary: #346b17;
+}
+
+@theme inline {
+  /* Colors */
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-secondary: var(--secondary);
+  --color-on-secondary: var(--on-secondary);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-error: var(--error);
+  --color-on-error: var(--on-error);
+  --color-error-container: var(--error-container);
+  --color-on-error-container: var(--on-error-container);
+  --color-background: var(--background);
+  --color-on-background: var(--on-background);
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface-dim);
+  --color-surface-bright: var(--surface-bright);
+  --color-surface-lowest: var(--surface-container-lowest);
+  --color-surface-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-high: var(--surface-container-high);
+  --color-surface-highest: var(--surface-container-highest);
+  --color-on-surface: var(--on-surface);
+  --color-surface-variant: var(--surface-variant);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-on-surface: var(--inverse-on-surface);
+  --color-inverse-primary: var(--inverse-primary);
+
+  /* Typography */
+  --font-serif: var(--font-cormorant), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-red-hat-mono), ui-monospace, monospace;
+
+  /* Shape */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Elevation — warm ambient, never heavy */
+  --shadow-warm: 0 24px 60px -24px rgb(70 52 32 / 0.22), 0 2px 8px -2px rgb(70 52 32 / 0.06);
+  --shadow-soft: 0 12px 32px -16px rgb(70 52 32 / 0.16);
+  --shadow-header: 0 1px 0 0 rgb(193 201 184 / 0.55), 0 12px 32px -22px rgb(70 52 32 / 0.2);
+
+  /* Motion */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-surface: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Base                                                                      */
+/* -------------------------------------------------------------------------- */
+
+@layer base {
+  html {
+    scroll-behavior: auto;
+    scroll-padding-top: 6rem;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--on-surface);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--on-surface);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+
+  /* react-day-picker themed to the Gairigaun palette */
+  .rdp-root {
+    --rdp-accent-color: var(--primary);
+    --rdp-accent-background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+    --rdp-day-width: 38px;
+    --rdp-day-height: 38px;
+    --rdp-day_button-width: 36px;
+    --rdp-day_button-height: 36px;
+    --rdp-day_button-border-radius: 2px;
+    --rdp-today-color: var(--secondary);
+    --rdp-range_start-color: var(--on-primary);
+    --rdp-range_end-color: var(--on-primary);
+    --rdp-range_start-date-background-color: var(--primary);
+    --rdp-range_end-date-background-color: var(--primary);
+    --rdp-nav-height: 2.25rem;
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: var(--on-surface);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Typography scale (responsive, editorial)                                  */
+/* -------------------------------------------------------------------------- */
+
+@layer components {
+  .type-display-lg {
+    font-family: var(--font-serif);
+    font-size: 32px;
+    font-weight: 500;
+    line-height: 38px;
+    letter-spacing: -0.25px;
+  }
+  .type-display-md {
+    font-family: var(--font-serif);
+    font-size: 30px;
+    font-weight: 500;
+    line-height: 36px;
+    letter-spacing: -0.15px;
+  }
+  .type-headline-lg {
+    font-family: var(--font-serif);
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 34px;
+    letter-spacing: 0;
+  }
+  .type-headline-md {
+    font-family: var(--font-serif);
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 34px;
+    letter-spacing: 0;
+  }
+  .type-headline-sm {
+    font-family: var(--font-serif);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 28px;
+    letter-spacing: 0;
+  }
+  /* Section titles: headline-lg on mobile, display-md on desktop */
+  .type-section-title {
+    font-family: var(--font-serif);
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 34px;
+    letter-spacing: 0;
+  }
+  .type-title-lg {
+    font-family: var(--font-sans);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 26px;
+    letter-spacing: 0;
+  }
+  .type-title-md {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
+    letter-spacing: 0.1px;
+  }
+  .type-body-lg {
+    font-family: var(--font-sans);
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 28px;
+    letter-spacing: 0.1px;
+  }
+  .type-body-md {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 400;
+    line-height: 24px;
+    letter-spacing: 0.15px;
+  }
+  .type-body-sm {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
+    letter-spacing: 0.2px;
+  }
+  .type-label-lg {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    letter-spacing: 0.8px;
+  }
+  .type-label-md {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: 1.4px;
+  }
+  .type-label-sm {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    letter-spacing: 0.5px;
+  }
+
+  @media (min-width: 768px) {
+    .type-display-lg {
+      font-size: 64px;
+      line-height: 70px;
+      letter-spacing: -0.5px;
+    }
+    .type-display-md {
+      font-size: 48px;
+      line-height: 54px;
+      letter-spacing: -0.25px;
+    }
+    .type-headline-lg {
+      font-size: 36px;
+      line-height: 42px;
+    }
+    .type-section-title {
+      font-size: 48px;
+      font-weight: 500;
+      line-height: 54px;
+      letter-spacing: -0.25px;
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Motion                                                                    */
+/* -------------------------------------------------------------------------- */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drawer-enter {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes drawer-exit {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(100%); }
+}
+
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(3deg);
+  }
+}
+
+@keyframes slow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.08) translate3d(0, -1.5%, 0);
+  }
+}
+
+@keyframes ping-soft {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  75%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@layer utilities {
+  .animate-fade-in {
+    animation: fade-in 280ms var(--ease-surface) both;
+  }
+  .animate-surface-enter {
+    animation: surface-enter 280ms var(--ease-surface) both;
+  }
+  .animate-drawer-enter {
+    animation: drawer-enter 320ms var(--ease-surface) both;
+  }
+  .animate-drawer-exit {
+    animation: drawer-exit 320ms var(--ease-surface) both;
+  }
+  .animate-reveal-up {
+    animation: reveal-up 700ms var(--ease-soft) both;
+  }
+  .animate-float {
+    animation: float-y 6s ease-in-out infinite;
+  }
+  .animate-float-slow {
+    animation: float-y 9s ease-in-out infinite;
+  }
+  .animate-slow-spin {
+    animation: slow-spin 40s linear infinite;
+  }
+  .animate-ken-burns {
+    animation: ken-burns 18s var(--ease-soft) both;
+  }
+  .animate-ping-soft {
+    animation: ping-soft 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+  .text-pretty {
+    text-wrap: pretty;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Keep numeric displays consistent, including numbers inside serif headings. */
+.tabular-nums {
+  font-family: var(--font-sans);
+  font-variant-numeric: lining-nums tabular-nums;
+}

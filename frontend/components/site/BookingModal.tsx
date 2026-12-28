@@ -1,0 +1,505 @@
+"use client";
+
+import { useId, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/Button";
+import { DateRangePicker } from "@/components/ui/DateRangePicker";
+import { InputField } from "@/components/ui/InputField";
+import { Modal } from "@/components/ui/Modal";
+import { SelectField } from "@/components/ui/SelectField";
+import { TextareaField } from "@/components/ui/TextareaField";
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  MailIcon,
+  PhoneIcon,
+} from "@/components/ui/icons";
+import { depositAmount, findVilla, stayNights, villaEstimate } from "@/lib/booking";
+import { formatNpr } from "@/lib/format";
+import { packages as seedPackages, villas, type Package } from "@/lib/content";
+import { reservationSchema, type ReservationValues } from "@/lib/validation";
+import type { PaymentInitial } from "./PaymentModal";
+
+export type BookingInitial = {
+  title?: string;
+  villaId?: string;
+  packageName?: string;
+  arrival?: string;
+  departure?: string;
+  guests?: number;
+  name?: string;
+  email?: string;
+  phone?: string;
+  notes?: string;
+  interest?: string;
+  type?: "stay" | "package" | "event" | "general";
+  availabilitySummary?: string;
+};
+
+type BookingModalProps = {
+  open: boolean;
+  onClose: () => void;
+  initial?: BookingInitial;
+  packages?: Package[];
+  onProceedToPayment: (values: PaymentInitial) => void;
+};
+
+export function BookingModal({
+  open,
+  onClose,
+  initial,
+  packages = seedPackages,
+  onProceedToPayment,
+}: BookingModalProps) {
+  const formId = useId();
+  const packageMode =
+    initial?.type === "package" || Boolean(initial?.packageName);
+  const selectedPackage =
+    packageMode
+      ? (packages.find(
+          (item) =>
+            item.name === initial?.packageName || item.id === initial?.packageName,
+        ) ?? packages[0])
+      : undefined;
+
+  const [success, setSuccess] = useState<{
+    reference: string;
+    values: ReservationValues;
+    payment: PaymentInitial;
+  } | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    setError,
+    watch,
+    formState: { errors, isSubmitting },
+  } = useForm<ReservationValues>({
+    resolver: zodResolver(reservationSchema),
+    defaultValues: {
+      name: initial?.name ?? "",
+      email: initial?.email ?? "",
+      phone: initial?.phone ?? "",
+      arrival: initial?.arrival ?? "",
+      departure: initial?.departure ?? "",
+      guests: initial?.guests ?? 2,
+      notes: initial?.notes ?? "",
+      interest: initial?.interest ?? selectedPackage?.name ?? "stay",
+      villa: packageMode ? "" : (initial?.villaId ?? villas[0].id),
+      package: selectedPackage?.name ?? "",
+      type: initial?.type ?? (packageMode ? "package" : "stay"),
+    },
+  });
+
+  const villaId = watch("villa") || villas[0].id;
+  const arrival = watch("arrival");
+  const departure = watch("departure");
+  const guests = watch("guests") || 1;
+  const selectedVilla = findVilla(villaId);
+  const nights = stayNights(arrival, departure);
+
+  const stayEstimate = selectedVilla
+    ? villaEstimate(selectedVilla, arrival, departure)
+    : { nights: 0, total: 0, deposit: 0 };
+
+  const packageTotal = selectedPackage
+    ? selectedPackage.price * (selectedPackage.perPerson ? guests : 1)
+    : 0;
+  const packageDeposit = depositAmount(packageTotal);
+  const total = packageMode ? packageTotal : stayEstimate.total;
+  const deposit = packageMode ? packageDeposit : stayEstimate.deposit;
+
+  function onInvalid() {
+    toast.error("Please check the highlighted fields.");
+  }
+
+  async function submitEnquiry(values: ReservationValues) {
+    if (!values.phone?.trim()) {
+      setError("phone", {
+        type: "manual",
+        message: "Please add a phone number so our host can reach you.",
+      });
+      toast.error("Please add a phone number.");
+      return;
+    }
+
+    const villaName = packageMode
+      ? undefined
+      : (findVilla(values.villa)?.name ?? values.villa);
+    const payload = {
+      ...values,
+      phone: values.phone.trim(),
+      villa: villaName,
+      package: packageMode ? selectedPackage?.name : undefined,
+      interest: packageMode
+        ? `${selectedPackage?.name ?? "package"} package`
+        : `${villaName ?? "Villa"} stay`,
+      type: packageMode ? ("package" as const) : ("stay" as const),
+    };
+
+    try {
+      const response = await fetch("/api/reservations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = (await response.json()) as {
+        error?: string;
+        reference?: string;
+      };
+      if (!response.ok) {
+        throw new Error(
+          result.error ?? "Something went wrong. Please try again.",
+        );
+      }
+
+      const payment: PaymentInitial = {
+        villaId: packageMode ? villas[0].id : values.villa,
+        arrival: values.arrival,
+        departure: values.departure,
+        guests: values.guests,
+        name: values.name,
+        email: values.email,
+        phone: values.phone,
+        notes: values.notes,
+      };
+
+      setSuccess({
+        reference: result.reference ?? "",
+        values: payload,
+        payment,
+      });
+      toast.success("Enquiry sent", {
+        description: result.reference
+          ? `Your reference is ${result.reference}. Our host will reply within a day.`
+          : "Our host will reply within one working day.",
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again.";
+      setError("root", { message });
+      toast.error("Enquiry not sent", { description: message });
+    }
+  }
+
+  function proceedToPayment(values: ReservationValues) {
+    if (!values.phone?.trim()) {
+      setError("phone", {
+        type: "manual",
+        message: "Please add a phone number so our host can reach you.",
+      });
+      toast.error("Please add a phone number.");
+      return;
+    }
+    onProceedToPayment({
+      villaId: values.villa || villas[0].id,
+      arrival: values.arrival,
+      departure: values.departure,
+      guests: values.guests,
+      name: values.name,
+      email: values.email,
+      phone: values.phone,
+      notes: values.notes,
+    });
+  }
+
+  const title = success
+    ? "Enquiry received"
+    : (initial?.title ??
+      (packageMode ? "Book a package" : "Plan your stay"));
+  const description = success
+    ? "Our host will reply within one working day."
+    : (initial?.availabilitySummary
+        ? "Great news — your dates look good. Complete your details to hold them."
+        : packageMode
+          ? "Tell us a little about your plans and we will tailor the package for you."
+          : "Tell us a little about your plans and we will be in touch within a day.");
+
+  const dateError = errors.arrival?.message ?? errors.departure?.message;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      description={description}
+      width="md"
+      footer={
+        success ? (
+          <>
+            <Button variant="outline" size="md" onClick={onClose}>
+              Close
+            </Button>
+            {!packageMode ? (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  onProceedToPayment(success.payment);
+                }}
+              >
+                Pay 30% Advance
+              </Button>
+            ) : (
+              <Button variant="primary" size="md" onClick={onClose}>
+                Done
+              </Button>
+            )}
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" size="md" onClick={onClose}>
+              Cancel
+            </Button>
+            {packageMode ? (
+              <Button
+                type="submit"
+                form={formId}
+                variant="primary"
+                size="md"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Sending…" : "Send Package Enquiry"}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  disabled={isSubmitting}
+                  onClick={handleSubmit(submitEnquiry, onInvalid)}
+                >
+                  {isSubmitting ? "Sending…" : "Send Enquiry"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  disabled={isSubmitting}
+                  onClick={handleSubmit(proceedToPayment, onInvalid)}
+                >
+                  Pay 30% Advance
+                </Button>
+              </>
+            )}
+          </>
+        )
+      }
+    >
+      {success ? (
+        <div className="space-y-5">
+          <div
+            className="flex flex-col items-center gap-4 py-4 text-center"
+            role="status"
+          >
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <CheckIcon className="h-7 w-7" />
+            </span>
+            <p className="type-body-md max-w-sm text-on-surface-variant">
+              Thank you, {success.values.name}. We have noted your plans
+              {success.values.package
+                ? ` for the ${success.values.package} package`
+                : ""}{" "}
+              and will write to you shortly with availability and a warm
+              welcome.
+            </p>
+            {success.reference ? (
+              <p className="type-label-sm tabular-nums uppercase text-on-surface-variant">
+                Reference {success.reference}
+              </p>
+            ) : null}
+          </div>
+          <div className="rounded-xs border border-outline-variant/60 bg-surface-low p-4">
+            <dl className="space-y-2">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="type-body-sm text-on-surface-variant">
+                  {success.values.package ? "Package" : "Villa"}
+                </dt>
+                <dd className="type-label-md text-right text-on-surface">
+                  {success.values.package ??
+                    (findVilla(success.values.villa)?.name ??
+                      success.values.villa)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="type-body-sm text-on-surface-variant">Dates</dt>
+                <dd className="type-label-md text-right text-on-surface tabular-nums">
+                  {success.values.arrival} → {success.values.departure}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="type-body-sm text-on-surface-variant">
+                  Guests
+                </dt>
+                <dd className="type-label-md text-on-surface">
+                  {success.values.guests}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      ) : (
+        <form
+          id={formId}
+          onSubmit={handleSubmit(submitEnquiry, onInvalid)}
+          className="space-y-5"
+          noValidate
+        >
+          {initial?.availabilitySummary ? (
+            <div className="flex items-start gap-3 rounded-xs border border-primary/25 bg-primary/5 p-4">
+              <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+              <p className="type-body-sm text-on-surface">
+                {initial.availabilitySummary}
+              </p>
+            </div>
+          ) : null}
+
+          {packageMode && selectedPackage ? (
+            <div className="flex items-center justify-between gap-4 rounded-xs border border-secondary/25 bg-secondary/5 p-4">
+              <div>
+                <p className="type-label-sm uppercase text-secondary">
+                  Selected package
+                </p>
+                <p className="type-title-md mt-1 text-on-surface">
+                  {selectedPackage.name}
+                </p>
+                <p className="type-body-sm text-on-surface-variant">
+                  {selectedPackage.unit}
+                </p>
+              </div>
+              <p className="font-sans text-[26px] leading-none font-medium text-on-surface tabular-nums">
+                {formatNpr(packageTotal)}
+              </p>
+            </div>
+          ) : (
+            <SelectField
+              label="Villa"
+              error={errors.villa?.message}
+              {...register("villa")}
+            >
+              {villas.map((villa) => (
+                <option key={villa.id} value={villa.id}>
+                  {villa.name} · {formatNpr(villa.rate)} / night
+                </option>
+              ))}
+            </SelectField>
+          )}
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            <InputField
+              id="booking-name"
+              label="Full Name"
+              placeholder="Ananya Sharma"
+              autoComplete="name"
+              error={errors.name?.message}
+              {...register("name")}
+            />
+            <InputField
+              id="booking-email"
+              type="email"
+              label="Email"
+              placeholder="you@example.com"
+              autoComplete="email"
+              icon={<MailIcon className="h-4 w-4" />}
+              error={errors.email?.message}
+              {...register("email")}
+            />
+            <InputField
+              id="booking-phone"
+              type="tel"
+              label="Phone / WhatsApp"
+              placeholder="+977 98XXXXXXXX"
+              autoComplete="tel"
+              icon={<PhoneIcon className="h-4 w-4" />}
+              error={errors.phone?.message}
+              {...register("phone")}
+            />
+            <SelectField
+              id="booking-guests"
+              label="Guests"
+              error={errors.guests?.message}
+              {...register("guests", { valueAsNumber: true })}
+            >
+              {Array.from({ length: 8 }, (_, index) => index + 1).map((count) => (
+                <option key={count} value={count}>
+                  {count} {count === 1 ? "Guest" : "Guests"}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+
+          <DateRangePicker
+            from={arrival}
+            to={departure}
+            error={dateError}
+            disabled={isSubmitting}
+            onChange={({ from, to }) => {
+              setValue("arrival", from ?? "", {
+                shouldValidate: true,
+                shouldDirty: true,
+              });
+              setValue("departure", to ?? "", {
+                shouldValidate: true,
+                shouldDirty: true,
+              });
+            }}
+          />
+
+          <TextareaField
+            id="booking-notes"
+            label="Notes"
+            rows={3}
+            placeholder="Anything we should know — dietary needs, a quiet corner, a celebration?"
+            error={errors.notes?.message}
+            {...register("notes")}
+          />
+
+          <div className="rounded-xs border border-outline-variant/60 bg-surface-low p-4">
+            <div className="flex items-center justify-between gap-4">
+              <span className="type-label-md uppercase text-on-surface-variant">
+                Estimated {packageMode ? "package" : "stay"} total
+              </span>
+              <span className="font-sans text-[26px] leading-none font-medium text-on-surface tabular-nums">
+                {total > 0 ? formatNpr(total) : "—"}
+              </span>
+            </div>
+            <p className="type-body-sm mt-2 text-on-surface-variant">
+              {packageMode && selectedPackage
+                ? `${selectedPackage.unit}${
+                    selectedPackage.perPerson ? ` · ${guests} guests` : ""
+                  }`
+                : nights > 0 && selectedVilla
+                  ? `${selectedVilla.name} · ${nights} ${nights === 1 ? "night" : "nights"} · ${guests} guests`
+                  : "Select your dates to see an estimate."}
+            </p>
+            {total > 0 && !packageMode ? (
+              <div className="mt-3 flex items-center justify-between gap-4 border-t border-outline-variant/50 pt-3">
+                <span className="type-body-sm text-on-surface-variant">
+                  30% advance deposit
+                </span>
+                <span className="type-label-md text-primary tabular-nums">
+                  {formatNpr(deposit)}
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          {errors.root?.message ? (
+            <p
+              role="alert"
+              className="rounded-xs border border-error/30 bg-error-container px-4 py-3 text-sm text-on-error-container"
+            >
+              {errors.root.message}
+            </p>
+          ) : null}
+        </form>
+      )}
+    </Modal>
+  );
+}
