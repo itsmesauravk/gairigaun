@@ -1,0 +1,96 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { AdminBrand } from "@/components/admin/AdminBrand";
+import { AdminIcon } from "@/components/admin/AdminIcon";
+import { LoginForm, LoginFormSkeleton } from "@/components/admin/LoginForm";
+import { activeClient } from "@/config/client";
+
+export const metadata: Metadata = {
+  title: "Admin sign in",
+};
+
+const highlightIcons = ["shield", "leaf"] as const;
+
+export default function AdminLoginPage() {
+  const { login } = activeClient.admin;
+
+  return (
+    <main className="grid min-h-screen bg-background text-on-surface lg:grid-cols-[1.05fr_1fr]">
+      <section className="relative hidden overflow-hidden bg-primary px-12 py-14 text-on-primary lg:flex lg:flex-col lg:justify-between">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full border border-on-primary/15"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -bottom-32 -left-16 h-80 w-80 rounded-full border border-on-primary/10"
+        />
+        <div className="relative">
+          <div className="inline-flex rounded-xs bg-surface-lowest p-4 shadow-warm">
+            <AdminBrand priority className="h-24 w-auto" />
+          </div>
+        </div>
+        <div className="relative max-w-md">
+          <p className="type-label-md uppercase text-on-primary/70">
+            {login.eyebrow}
+          </p>
+          <h2 className="mt-4 font-serif text-4xl leading-tight font-medium">
+            {login.title}
+          </h2>
+          <p className="type-body-md mt-5 text-on-primary/80">
+            {login.description}
+          </p>
+          <ul className="type-body-sm mt-8 space-y-3 text-on-primary/80">
+            {login.highlights.map((highlight, index) => (
+              <li key={highlight} className="flex items-center gap-3">
+                <AdminIcon
+                  name={highlightIcons[index] ?? "leaf"}
+                  className="h-4 w-4 shrink-0"
+                />
+                {highlight}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="type-label-sm relative uppercase text-on-primary/60">
+          {login.footer}
+        </p>
+      </section>
+
+      <section className="flex items-center justify-center px-5 py-12 md:px-10">
+        <div className="w-full max-w-md">
+          <div className="mb-10 flex items-center justify-between lg:hidden">
+            <AdminBrand priority className="h-14 w-auto" />
+            <Link
+              href="/"
+              className="type-label-sm uppercase text-on-surface-variant hover:text-primary"
+            >
+              ← Site
+            </Link>
+          </div>
+
+          <p className="type-label-md uppercase text-secondary">Staff access</p>
+          <h1 className="type-display-lg mt-2">Admin sign in</h1>
+          <p className="type-body-md mt-3 text-on-surface-variant">
+            Sign in with an admin account to open the protected workspace.
+          </p>
+
+          <Suspense fallback={<LoginFormSkeleton />}>
+            <LoginForm />
+          </Suspense>
+
+          <div className="mt-8 border-t border-outline-variant/60 pt-6">
+            <p className="type-body-sm text-on-surface-variant">
+              First-time setup? Run{" "}
+              <code className="font-mono text-xs text-on-surface">
+                pnpm seed
+              </code>{" "}
+              in the backend to create the first super admin account.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}

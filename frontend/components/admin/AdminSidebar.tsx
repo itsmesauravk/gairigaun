@@ -1,0 +1,151 @@
+"use client";
+
+import Link from "next/link";
+import { activeClient } from "@/config/client";
+import { getAdminNavigation } from "@/config/admin";
+import type { AuthUser } from "@/lib/auth/backend";
+import { cn } from "@/lib/cn";
+import { AdminAvatar } from "./AdminAvatar";
+import { AdminBrand } from "./AdminBrand";
+import { AdminIcon } from "./AdminIcon";
+import { LogoutButton } from "./LogoutButton";
+
+function isActivePath(pathname: string, href: string): boolean {
+  if (href === "/admin") return pathname === "/admin";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+type AdminSidebarProps = {
+  user: AuthUser;
+  pathname: string;
+  onNavigate?: () => void;
+  onClose?: () => void;
+  className?: string;
+};
+
+export function AdminSidebar({
+  user,
+  pathname,
+  onNavigate,
+  onClose,
+  className,
+}: AdminSidebarProps) {
+  const groups = getAdminNavigation(user.roles);
+  const isSuperAdmin = user.roles.includes("super_admin");
+
+  return (
+    <aside
+      className={cn(
+        "flex h-full flex-col border-r border-outline-variant/60 bg-surface-lowest",
+        className,
+      )}
+    >
+      <div className="flex items-start justify-between gap-3 px-5 pt-6 pb-4">
+        <Link
+          href="/admin"
+          onClick={onNavigate}
+          aria-label={`${activeClient.shortName} admin dashboard`}
+          className="inline-flex"
+        >
+          <AdminBrand priority className="h-20 w-auto" />
+        </Link>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close navigation"
+            className="rounded-xs p-2 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface lg:hidden"
+          >
+            <AdminIcon name="close" className="h-5 w-5" />
+          </button>
+        ) : null}
+      </div>
+
+      <div className="px-5 pb-5">
+        <div className="flex items-center gap-2 rounded-xs border border-outline-variant/60 bg-surface-low px-3 py-2">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-primary" />
+          <span className="type-label-sm uppercase text-on-surface-variant">
+            {activeClient.admin.workspaceLabel}
+          </span>
+        </div>
+      </div>
+
+      <nav
+        aria-label="Admin navigation"
+        className="flex-1 overflow-y-auto px-3 pb-4"
+      >
+        {groups.map((group) => (
+          <div key={group.label} className="pt-3 first:pt-0">
+            <p className="type-label-sm px-3 pb-2 uppercase text-outline">
+              {group.label}
+            </p>
+            <ul className="space-y-1">
+              {group.items.map((item) => {
+                const active = isActivePath(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xs px-3 py-2.5 transition-colors duration-150",
+                        active
+                          ? "bg-primary text-on-primary shadow-soft"
+                          : "text-on-surface-variant hover:bg-surface-low hover:text-on-surface",
+                      )}
+                    >
+                      <AdminIcon
+                        name={item.icon}
+                        className={cn(
+                          "h-4.5 w-4.5 shrink-0",
+                          active ? "text-on-primary" : "text-outline",
+                        )}
+                      />
+                      <span className="type-label-md uppercase tracking-[0.08em]">
+                        {item.label}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="space-y-3 border-t border-outline-variant/60 p-4">
+        <Link
+          href="/"
+          target="_blank"
+          rel="noreferrer"
+          onClick={onNavigate}
+          className="flex items-center justify-between gap-3 rounded-xs border border-outline-variant/60 bg-surface-low px-3 py-2.5 text-on-surface transition-colors hover:border-primary/40 hover:text-primary"
+        >
+          <span className="flex items-center gap-2.5">
+            <AdminIcon name="globe" className="h-4 w-4 text-outline" />
+            <span className="type-label-sm uppercase">View client site</span>
+          </span>
+          <AdminIcon name="arrowUpRight" className="h-4 w-4" />
+        </Link>
+
+        <div className="flex items-center gap-3 rounded-xs border border-outline-variant/60 bg-surface-low p-3">
+          <AdminAvatar
+            name={user.displayName}
+            size="md"
+            tone={isSuperAdmin ? "secondary" : "primary"}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="type-label-md truncate text-on-surface">
+              {user.displayName}
+            </p>
+            <p className="type-body-sm truncate text-on-surface-variant">
+              {isSuperAdmin ? "Super admin" : "Admin"}
+            </p>
+          </div>
+          <LogoutButton compact variant="ghost" size="sm" />
+        </div>
+      </div>
+    </aside>
+  );
+}

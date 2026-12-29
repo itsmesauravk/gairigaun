@@ -141,13 +141,24 @@ export function Hero() {
         className="absolute inset-[-8%]"
         style={reduceMotion ? undefined : { y: backgroundY, scale: backgroundScale }}
       >
-        <Image
+        {/*<Image
           src={heroImage}
           alt="Mist drifting over the green hills of Chandragiri at dawn"
           fill
           priority
           sizes="100vw"
           className="object-cover"
+        />*/}
+        <video
+          src="/videos/gg_sample.mp4"
+          poster="/logo/full_logo.png"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          aria-label="Mist drifting over the green hills of Chandragiri at dawn"
+          className="h-full w-full object-cover"
         />
       </motion.div>
       <div
@@ -159,7 +170,6 @@ export function Hero() {
         aria-hidden
         className="pointer-events-none absolute right-[22%] bottom-40 hidden text-secondary-container/30 lg:block"
       >
-        <FlowerIcon className="animate-float-slow h-12 w-12" strokeWidth={1.2} />
       </div>
 
       <motion.div

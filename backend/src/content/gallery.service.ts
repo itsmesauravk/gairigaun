@@ -1,0 +1,117 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { isUniqueViolation } from '../common/utils/pg-error';
+import { GalleryRow, mapGalleryItem, slugify } from '../common/utils/rows';
+import { DatabaseService } from '../database/database.service';
+import { CreateGalleryItemDto, UpdateGalleryItemDto } from './dto/content.dto';
+
+@Injectable()
+export class GalleryService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async listPublic() {
+    const result = await this.db.query<GalleryRow>(
+      `SELECT * FROM gallery_items
+       WHERE status = 'published'
+       ORDER BY sort_order ASC, created_at ASC`,
+    );
+    return result.rows.map(mapGalleryItem);
+  }
+
+  async listAdmin() {
+    const result = await this.db.query<GalleryRow>(
+      'SELECT * FROM gallery_items ORDER BY sort_order ASC, created_at ASC',
+    );
+    return result.rows.map(mapGalleryItem);
+  }
+
+  async findById(id: string) {
+    const result = await this.db.query<GalleryRow>(
+      'SELECT * FROM gallery_items WHERE id = $1',
+      [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async create(dto: CreateGalleryItemDto) {
+    const id = dto.id
+      ? slugify(dto.id, 'gallery')
+      : slugify(dto.caption || dto.alt, 'gallery');
+    try {
+      const result = await this.db.query<GalleryRow>(
+        `INSERT INTO gallery_items
+           (id, src, alt, caption, category, span, video_src, poster, status, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+                 COALESCE($10, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM gallery_items)))
+         RETURNING *`,
+        [
+          id,
+          dto.src.trim(),
+          dto.alt.trim(),
+          dto.caption.trim(),
+          dto.category,
+          dto.span ?? null,
+          dto.videoSrc?.trim() || null,
+          dto.poster?.trim() || null,
+          dto.status ?? 'published',
+          dto.sortOrder ?? null,
+        ],
+      );
+      return mapGalleryItem(result.rows[0]);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException(
+          'A gallery item with this slug already exists',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async update(id: string, dto: UpdateGalleryItemDto) {
+    const existing = await this.findById(id);
+    if (!existing) throw new NotFoundException('Gallery item not found');
+    const result = await this.db.query<GalleryRow>(
+      `UPDATE gallery_items SET
+         src = $2,
+         alt = $3,
+         caption = $4,
+         category = $5,
+         span = $6,
+         video_src = $7,
+         poster = $8,
+         status = $9,
+         sort_order = $10,
+         updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        id,
+        dto.src?.trim() ?? existing.src,
+        dto.alt?.trim() ?? existing.alt,
+        dto.caption?.trim() ?? existing.caption,
+        dto.category ?? existing.category,
+        dto.span !== undefined ? (dto.span ?? null) : existing.span,
+        dto.videoSrc !== undefined
+          ? dto.videoSrc?.trim() || null
+          : existing.video_src,
+        dto.poster !== undefined ? dto.poster?.trim() || null : existing.poster,
+        dto.status ?? existing.status,
+        dto.sortOrder ?? existing.sort_order,
+      ],
+    );
+    return mapGalleryItem(result.rows[0]);
+  }
+
+  async remove(id: string) {
+    const result = await this.db.query(
+      'DELETE FROM gallery_items WHERE id = $1 RETURNING id',
+      [id],
+    );
+    if (!result.rowCount) throw new NotFoundException('Gallery item not found');
+    return { id, deleted: true };
+  }
+}

@@ -1,12 +1,13 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
-type BadgeTone = "neutral" | "primary" | "secondary" | "light";
+type BadgeTone = "neutral" | "primary" | "secondary" | "danger" | "light";
 
 const tones: Record<BadgeTone, string> = {
   neutral: "bg-surface-container text-on-surface-variant",
   primary: "bg-primary/10 text-primary",
   secondary: "bg-secondary/10 text-secondary",
+  danger: "bg-error/10 text-error",
   light: "bg-surface-lowest/90 text-on-surface backdrop-blur-sm",
 };
 
