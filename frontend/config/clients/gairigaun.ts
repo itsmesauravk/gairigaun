@@ -1,40 +1,7 @@
 const unsplash = (id: string, width = 1600) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=80`;
 
-export const site = {
-  name: "Gairigaun Eco Regency",
-  shortName: "Gairigaun",
-  tagline: "Reconnecting Nature",
-  phone: "+977 9851040635",
-  phoneHref: "tel:+9779851040635",
-  email: "stay@gairigaun.com",
-  address: "Chandragiri Municipality, Ward 1, Kathmandu",
-  locality: "Chandragiri, Kathmandu",
-  whatsappNumber: "9779851040635",
-  whatsappUrl: "https://wa.me/9779851040635",
-  instagram: "@gairigaunecoregency",
-  hours: "Every day · 7:00 AM – 9:00 PM",
-  coordinates: { lat: 27.710247, lng: 85.228269 },
-  directionsUrl:
-    "https://share.google/hw2hgG9KFDfwn7Buu",
-  mapEmbedUrl: "https://www.google.com/maps?q=Gairigaun+Eco+Regency+Chandragiri&output=embed",
-};
-
-export function whatsappUrl(message: string): string {
-  return `${site.whatsappUrl}?text=${encodeURIComponent(message)}`;
-}
-
-export const navLinks = [
-  { label: "Villas", href: "#villas" },
-  { label: "Packages", href: "#packages" },
-  { label: "Events", href: "#events" },
-  { label: "Gallery", href: "#gallery" },
-  { label: "Journal", href: "#journal" },
-  { label: "Reviews", href: "#reviews" },
-  { label: "Visit", href: "#visit" },
-];
-
-export const heroImage = "/images/banner_1.jpg";
+export const heroImage = "/images/villa.png";
 export const introImage = unsplash("photo-1544735716-392fe2489ffa", 1200);
 export const storyImageSmall = unsplash("photo-1441974231531-c6227db76b6e", 800);
 
@@ -252,7 +219,19 @@ export const events: EventItem[] = [
   },
 ];
 
-export type GalleryCategory = "stay" | "nature" | "events" | "video";
+export type GalleryCategory = string;
+
+export type GalleryCategoryOption = {
+  id: string;
+  name: string;
+};
+
+export const galleryCategories: GalleryCategoryOption[] = [
+  { id: "stay", name: "Stay" },
+  { id: "nature", name: "Nature" },
+  { id: "events", name: "Events" },
+  { id: "video", name: "Video" },
+];
 
 export type GalleryItem = {
   id: string;

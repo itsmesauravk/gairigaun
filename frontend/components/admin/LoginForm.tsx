@@ -12,7 +12,7 @@ import {
   MailIcon,
   ShieldCheckIcon,
 } from "@/components/ui/icons";
-import { activeClient } from "@/config/client";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { safeAdminRedirect } from "@/lib/auth/constants";
 
 const errorMessages: Record<string, string> = {
@@ -22,6 +22,7 @@ const errorMessages: Record<string, string> = {
 };
 
 export function LoginForm() {
+  const website = useWebsiteConfig();
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = safeAdminRedirect(searchParams.get("next"));
@@ -96,7 +97,7 @@ export function LoginForm() {
         name="email"
         type="email"
         autoComplete="email"
-        placeholder={`you@${activeClient.id}.com`}
+        placeholder={`you@${website.id}.com`}
         value={email}
         onChange={(event) => setEmail(event.target.value)}
         icon={<MailIcon className="h-4 w-4" />}
@@ -136,7 +137,7 @@ export function LoginForm() {
 
       <p className="type-body-sm text-center text-on-surface-variant">
         <Link href="/" className="text-primary hover:underline">
-          ← Back to {activeClient.shortName}
+          ← Back to {website.shortName}
         </Link>
       </p>
     </form>

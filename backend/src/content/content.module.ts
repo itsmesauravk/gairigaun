@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import {
   AdminEventsController,
+  AdminGalleryCategoriesController,
   AdminGalleryController,
   AdminJournalController,
   EventsController,
@@ -20,6 +21,7 @@ import { JournalService } from './journal.service';
     JournalController,
     AdminEventsController,
     AdminGalleryController,
+    AdminGalleryCategoriesController,
     AdminJournalController,
   ],
   providers: [EventsService, GalleryService, JournalService],

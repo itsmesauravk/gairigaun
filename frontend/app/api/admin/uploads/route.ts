@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { refreshWithBackend, type AuthSession } from "@/lib/auth/backend";
-import { ACCESS_COOKIE, REFRESH_COOKIE, isAdminUser } from "@/lib/auth/constants";
+import { refreshAdminSession } from "@/lib/auth/admin-proxy";
+import type { AuthSession } from "@/lib/auth/backend";
+import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
 import { applyAuthCookies, clearAuthCookies } from "@/lib/auth/cookies";
 
 const BACKEND_API_URL = (
@@ -58,8 +59,18 @@ export async function POST(request: NextRequest) {
   }
 
   const accessToken = request.cookies.get(ACCESS_COOKIE)?.value;
-  if (!accessToken) {
-    return NextResponse.json({ message: "Not authenticated" }, { status: 401 });
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  let refreshedTokens: AuthSession | null = null;
+  let token = accessToken;
+
+  if (!token) {
+    refreshedTokens = await refreshAdminSession(refreshToken);
+    if (!refreshedTokens) {
+      return clearAuthCookies(
+        NextResponse.json({ message: "Not authenticated" }, { status: 401 }),
+      );
+    }
+    token = refreshedTokens.accessToken;
   }
 
   let body: ArrayBuffer;
@@ -86,21 +97,16 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    let response = await forwardUpload(accessToken, body, contentType);
-    let refreshedTokens: AuthSession | null = null;
+    let response = await forwardUpload(token, body, contentType);
 
-    if (response.status === 401) {
-      const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
-      if (refreshToken) {
-        const refreshResult = await refreshWithBackend(refreshToken);
-        if (refreshResult.ok && isAdminUser(refreshResult.data.user)) {
-          refreshedTokens = refreshResult.data;
-          response = await forwardUpload(
-            refreshResult.data.accessToken,
-            body,
-            contentType,
-          );
-        }
+    if (response.status === 401 && !refreshedTokens) {
+      refreshedTokens = await refreshAdminSession(refreshToken);
+      if (refreshedTokens) {
+        response = await forwardUpload(
+          refreshedTokens.accessToken,
+          body,
+          contentType,
+        );
       }
     }
 

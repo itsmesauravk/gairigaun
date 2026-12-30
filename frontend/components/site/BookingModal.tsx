@@ -18,7 +18,12 @@ import {
 } from "@/components/ui/icons";
 import { depositAmount, findVilla, stayNights, villaEstimate } from "@/lib/booking";
 import { formatNpr } from "@/lib/format";
-import { packages as seedPackages, villas, type Package } from "@/lib/content";
+import {
+  packages as seedPackages,
+  villas as fallbackVillas,
+  type Package,
+  type Villa,
+} from "@/lib/content";
 import { reservationSchema, type ReservationValues } from "@/lib/validation";
 import type { PaymentInitial } from "./PaymentModal";
 
@@ -36,6 +41,18 @@ export type BookingInitial = {
   interest?: string;
   type?: "stay" | "package" | "event" | "general";
   availabilitySummary?: string;
+  /** "booking" checks live villa availability before allowing a reservation. */
+  intent?: "booking" | "enquiry";
+};
+
+type AvailabilityResult = {
+  available: boolean;
+  reason?: string;
+  error?: string;
+  villa?: { id: string; name: string; rate: number };
+  nights?: number;
+  total?: number;
+  deposit?: number;
 };
 
 type BookingModalProps = {
@@ -43,6 +60,7 @@ type BookingModalProps = {
   onClose: () => void;
   initial?: BookingInitial;
   packages?: Package[];
+  villas?: Villa[];
   onProceedToPayment: (values: PaymentInitial) => void;
 };
 
@@ -51,11 +69,13 @@ export function BookingModal({
   onClose,
   initial,
   packages = seedPackages,
+  villas = fallbackVillas,
   onProceedToPayment,
 }: BookingModalProps) {
   const formId = useId();
   const packageMode =
     initial?.type === "package" || Boolean(initial?.packageName);
+  const isBookingFlow = !packageMode && initial?.intent === "booking";
   const selectedPackage =
     packageMode
       ? (packages.find(
@@ -69,12 +89,17 @@ export function BookingModal({
     values: ReservationValues;
     payment: PaymentInitial;
   } | null>(null);
+  const [availability, setAvailability] =
+    useState<AvailabilityResult | null>(null);
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
 
   const {
     register,
     handleSubmit,
     setValue,
     setError,
+    clearErrors,
+    getValues,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<ReservationValues>({
@@ -88,17 +113,17 @@ export function BookingModal({
       guests: initial?.guests ?? 2,
       notes: initial?.notes ?? "",
       interest: initial?.interest ?? selectedPackage?.name ?? "stay",
-      villa: packageMode ? "" : (initial?.villaId ?? villas[0].id),
+      villa: packageMode ? "" : (initial?.villaId ?? villas[0]?.id ?? ""),
       package: selectedPackage?.name ?? "",
       type: initial?.type ?? (packageMode ? "package" : "stay"),
     },
   });
 
-  const villaId = watch("villa") || villas[0].id;
+  const villaId = watch("villa") || villas[0]?.id || "";
   const arrival = watch("arrival");
   const departure = watch("departure");
   const guests = watch("guests") || 1;
-  const selectedVilla = findVilla(villaId);
+  const selectedVilla = findVilla(villaId, villas);
   const nights = stayNights(arrival, departure);
 
   const stayEstimate = selectedVilla
@@ -116,6 +141,91 @@ export function BookingModal({
     toast.error("Please check the highlighted fields.");
   }
 
+  function resetAvailability() {
+    setAvailability(null);
+    clearErrors("root");
+  }
+
+  async function checkAvailability(): Promise<boolean> {
+    const values = getValues();
+    if (!values.arrival || !values.departure) {
+      setError("root", {
+        message: "Choose your check-in and check-out dates to check availability.",
+      });
+      toast.error("Choose your dates first.");
+      return false;
+    }
+    if (values.departure <= values.arrival) {
+      setError("departure", {
+        type: "manual",
+        message: "Departure must be after arrival.",
+      });
+      toast.error("Check-out must be after check-in.");
+      return false;
+    }
+
+    const targetVillaId = values.villa || villas[0]?.id || "";
+    if (!targetVillaId) {
+      setError("root", {
+        message: "No villas are available to book right now.",
+      });
+      toast.error("No villas available", {
+        description: "Please contact our hosts so we can help with your stay.",
+      });
+      return false;
+    }
+    const targetVilla = findVilla(targetVillaId, villas);
+    const targetGuests = Math.max(1, Number(values.guests) || 1);
+
+    setCheckingAvailability(true);
+    setAvailability(null);
+    clearErrors("root");
+    try {
+      const response = await fetch("/api/availability", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          villaId: targetVillaId,
+          arrival: values.arrival,
+          departure: values.departure,
+          guests: targetGuests,
+        }),
+      });
+      const result = (await response.json()) as AvailabilityResult;
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not check availability.");
+      }
+
+      setAvailability(result);
+      if (!result.available) {
+        const reason =
+          result.reason ??
+          "Those dates are not available. Please try different dates or another villa.";
+        setError("root", { message: reason });
+        toast.error("Not available for these dates", { description: reason });
+        return false;
+      }
+
+      const resultNights = result.nights ?? stayNights(values.arrival, values.departure);
+      const resultTotal =
+        result.total ?? (targetVilla ? resultNights * targetVilla.rate : 0);
+      toast.success("Villa available", {
+        description: `${result.villa?.name ?? targetVilla?.name ?? "Villa"} · ${resultNights} ${resultNights === 1 ? "night" : "nights"} · ${formatNpr(resultTotal)}`,
+      });
+      return true;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not check availability. Please try again.";
+      setError("root", { message });
+      toast.error("Availability check failed", { description: message });
+      return false;
+    } finally {
+      setCheckingAvailability(false);
+    }
+  }
+
   async function submitEnquiry(values: ReservationValues) {
     if (!values.phone?.trim()) {
       setError("phone", {
@@ -126,9 +236,14 @@ export function BookingModal({
       return;
     }
 
+    if (isBookingFlow) {
+      const available = await checkAvailability();
+      if (!available) return;
+    }
+
     const villaName = packageMode
       ? undefined
-      : (findVilla(values.villa)?.name ?? values.villa);
+      : (findVilla(values.villa, villas)?.name ?? values.villa);
     const payload = {
       ...values,
       phone: values.phone.trim(),
@@ -157,7 +272,7 @@ export function BookingModal({
       }
 
       const payment: PaymentInitial = {
-        villaId: packageMode ? villas[0].id : values.villa,
+        villaId: packageMode ? (villas[0]?.id ?? "") : values.villa,
         arrival: values.arrival,
         departure: values.departure,
         guests: values.guests,
@@ -172,10 +287,14 @@ export function BookingModal({
         values: payload,
         payment,
       });
-      toast.success("Enquiry sent", {
+      toast.success(isBookingFlow ? "Stay reserved" : "Enquiry sent", {
         description: result.reference
-          ? `Your reference is ${result.reference}. Our host will reply within a day.`
-          : "Our host will reply within one working day.",
+          ? isBookingFlow
+            ? `Your booking reference is ${result.reference}. Pay the 30% advance to confirm your stay.`
+            : `Your reference is ${result.reference}. Our host will reply within a day.`
+          : isBookingFlow
+            ? "Your dates are held. Pay the 30% advance to confirm your stay."
+            : "Our host will reply within one working day.",
       });
     } catch (error) {
       const message =
@@ -183,11 +302,13 @@ export function BookingModal({
           ? error.message
           : "Something went wrong. Please try again.";
       setError("root", { message });
-      toast.error("Enquiry not sent", { description: message });
+      toast.error(isBookingFlow ? "Booking not completed" : "Enquiry not sent", {
+        description: message,
+      });
     }
   }
 
-  function proceedToPayment(values: ReservationValues) {
+  async function proceedToPayment(values: ReservationValues) {
     if (!values.phone?.trim()) {
       setError("phone", {
         type: "manual",
@@ -196,8 +317,12 @@ export function BookingModal({
       toast.error("Please add a phone number.");
       return;
     }
+    if (isBookingFlow && !availability?.available) {
+      const available = await checkAvailability();
+      if (!available) return;
+    }
     onProceedToPayment({
-      villaId: values.villa || villas[0].id,
+      villaId: values.villa || villas[0]?.id || "",
       arrival: values.arrival,
       departure: values.departure,
       guests: values.guests,
@@ -209,16 +334,22 @@ export function BookingModal({
   }
 
   const title = success
-    ? "Enquiry received"
+    ? isBookingFlow
+      ? "Booking requested"
+      : "Enquiry received"
     : (initial?.title ??
       (packageMode ? "Book a package" : "Plan your stay"));
   const description = success
-    ? "Our host will reply within one working day."
+    ? isBookingFlow
+      ? "Your dates are held as a pending booking. Pay the 30% advance to confirm your stay."
+      : "Our host will reply within one working day."
     : (initial?.availabilitySummary
         ? "Great news — your dates look good. Complete your details to hold them."
         : packageMode
           ? "Tell us a little about your plans and we will tailor the package for you."
-          : "Tell us a little about your plans and we will be in touch within a day.");
+          : isBookingFlow
+            ? "Choose your villa and dates, check live availability, then reserve your stay."
+            : "Tell us a little about your plans and we will be in touch within a day.");
 
   const dateError = errors.arrival?.message ?? errors.departure?.message;
 
@@ -266,6 +397,43 @@ export function BookingModal({
               >
                 {isSubmitting ? "Sending…" : "Send Package Enquiry"}
               </Button>
+            ) : isBookingFlow ? (
+              availability?.available ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    disabled={isSubmitting || checkingAvailability}
+                    onClick={handleSubmit(submitEnquiry, onInvalid)}
+                  >
+                    {isSubmitting ? "Reserving…" : "Reserve now"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    disabled={isSubmitting || checkingAvailability}
+                    onClick={handleSubmit(proceedToPayment, onInvalid)}
+                  >
+                    Pay 30% Advance
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  disabled={checkingAvailability || isSubmitting}
+                  onClick={() => void checkAvailability()}
+                >
+                  {checkingAvailability
+                    ? "Checking availability…"
+                    : availability
+                      ? "Check again"
+                      : "Check availability"}
+                </Button>
+              )
             ) : (
               <>
                 <Button
@@ -302,12 +470,24 @@ export function BookingModal({
               <CheckIcon className="h-7 w-7" />
             </span>
             <p className="type-body-md max-w-sm text-on-surface-variant">
-              Thank you, {success.values.name}. We have noted your plans
-              {success.values.package
-                ? ` for the ${success.values.package} package`
-                : ""}{" "}
-              and will write to you shortly with availability and a warm
-              welcome.
+              {isBookingFlow ? (
+                <>
+                  Thank you, {success.values.name}. We have held the{" "}
+                  {findVilla(success.values.villa, villas)?.name ??
+                    success.values.villa}{" "}
+                  for your dates and will write to you shortly. Pay the 30%
+                  advance to confirm your stay.
+                </>
+              ) : (
+                <>
+                  Thank you, {success.values.name}. We have noted your plans
+                  {success.values.package
+                    ? ` for the ${success.values.package} package`
+                    : ""}{" "}
+                  and will write to you shortly with availability and a warm
+                  welcome.
+                </>
+              )}
             </p>
             {success.reference ? (
               <p className="type-label-sm tabular-nums uppercase text-on-surface-variant">
@@ -323,7 +503,7 @@ export function BookingModal({
                 </dt>
                 <dd className="type-label-md text-right text-on-surface">
                   {success.values.package ??
-                    (findVilla(success.values.villa)?.name ??
+                    (findVilla(success.values.villa, villas)?.name ??
                       success.values.villa)}
                 </dd>
               </div>
@@ -381,13 +561,17 @@ export function BookingModal({
             <SelectField
               label="Villa"
               error={errors.villa?.message}
-              {...register("villa")}
+              {...register("villa", { onChange: resetAvailability })}
             >
-              {villas.map((villa) => (
-                <option key={villa.id} value={villa.id}>
-                  {villa.name} · {formatNpr(villa.rate)} / night
-                </option>
-              ))}
+              {villas.length === 0 ? (
+                <option value="">No villas available</option>
+              ) : (
+                villas.map((villa) => (
+                  <option key={villa.id} value={villa.id}>
+                    {villa.name} · {formatNpr(villa.rate)} / night
+                  </option>
+                ))
+              )}
             </SelectField>
           )}
 
@@ -424,7 +608,10 @@ export function BookingModal({
               id="booking-guests"
               label="Guests"
               error={errors.guests?.message}
-              {...register("guests", { valueAsNumber: true })}
+              {...register("guests", {
+                valueAsNumber: true,
+                onChange: resetAvailability,
+              })}
             >
               {Array.from({ length: 8 }, (_, index) => index + 1).map((count) => (
                 <option key={count} value={count}>
@@ -448,8 +635,40 @@ export function BookingModal({
                 shouldValidate: true,
                 shouldDirty: true,
               });
+              resetAvailability();
             }}
           />
+
+          {isBookingFlow && availability?.available ? (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-xs border border-primary/25 bg-primary/5 p-4"
+            >
+              <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+              <p className="type-body-sm text-on-surface">
+                <span className="font-semibold">
+                  {availability.villa?.name ?? selectedVilla?.name ?? "Villa"}{" "}
+                  is available
+                </span>{" "}
+                for {availability.nights ?? nights}{" "}
+                {(availability.nights ?? nights) === 1 ? "night" : "nights"} from{" "}
+                {formatNpr(availability.total ?? total)}. Pay the 30% advance to
+                confirm, or reserve now and we will follow up.
+              </p>
+            </div>
+          ) : null}
+
+          {isBookingFlow && availability && !availability.available ? (
+            <div
+              role="alert"
+              className="rounded-xs border border-error/30 bg-error-container px-4 py-3"
+            >
+              <p className="type-body-sm text-on-error-container">
+                {availability.reason ??
+                  "Those dates are not available. Please try different dates or another villa."}
+              </p>
+            </div>
+          ) : null}
 
           <TextareaField
             id="booking-notes"
@@ -487,6 +706,11 @@ export function BookingModal({
                   {formatNpr(deposit)}
                 </span>
               </div>
+            ) : null}
+            {isBookingFlow && !availability?.available ? (
+              <p className="type-body-sm mt-3 text-on-surface-variant">
+                Availability is checked before your booking can be submitted.
+              </p>
             ) : null}
           </div>
 

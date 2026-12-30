@@ -1,12 +1,24 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { isUniqueViolation } from '../common/utils/pg-error';
-import { GalleryRow, mapGalleryItem, slugify } from '../common/utils/rows';
+import {
+  GalleryCategoryRow,
+  GalleryRow,
+  mapGalleryCategory,
+  mapGalleryItem,
+  slugify,
+} from '../common/utils/rows';
 import { DatabaseService } from '../database/database.service';
-import { CreateGalleryItemDto, UpdateGalleryItemDto } from './dto/content.dto';
+import {
+  CreateGalleryCategoryDto,
+  CreateGalleryItemDto,
+  UpdateGalleryCategoryDto,
+  UpdateGalleryItemDto,
+} from './dto/content.dto';
 
 @Injectable()
 export class GalleryService {
@@ -28,6 +40,102 @@ export class GalleryService {
     return result.rows.map(mapGalleryItem);
   }
 
+  async listCategories() {
+    const result = await this.db.query<GalleryCategoryRow>(
+      'SELECT * FROM gallery_categories ORDER BY sort_order ASC, created_at ASC',
+    );
+    return result.rows.map(mapGalleryCategory);
+  }
+
+  async createCategory(dto: CreateGalleryCategoryDto) {
+    const name = dto.name.trim();
+    if (!name) throw new BadRequestException('Category name is required.');
+    const id = slugify(name, 'category');
+    try {
+      const result = await this.db.query<GalleryCategoryRow>(
+        `INSERT INTO gallery_categories (id, name, sort_order)
+         VALUES ($1, $2,
+                 COALESCE((SELECT COALESCE(MAX(sort_order), 0) + 1 FROM gallery_categories), 1))
+         RETURNING *`,
+        [id, name],
+      );
+      return mapGalleryCategory(result.rows[0]);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException(
+          'A gallery category with this name already exists',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateCategory(id: string, dto: UpdateGalleryCategoryDto) {
+    const name = dto.name.trim();
+    if (!name) throw new BadRequestException('Category name is required.');
+    const result = await this.db.query<GalleryCategoryRow>(
+      `UPDATE gallery_categories
+       SET name = $2, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id, name],
+    );
+    if (!result.rows[0]) {
+      throw new NotFoundException('Gallery category not found');
+    }
+    return mapGalleryCategory(result.rows[0]);
+  }
+
+  async removeCategory(id: string) {
+    return this.db.transaction(async (client) => {
+      const existing = await client.query(
+        'SELECT id FROM gallery_categories WHERE id = $1',
+        [id],
+      );
+      if (!existing.rowCount) {
+        throw new NotFoundException('Gallery category not found');
+      }
+
+      const replacement = await client.query<{ id: string }>(
+        `SELECT id FROM gallery_categories
+         WHERE id <> $1
+         ORDER BY sort_order ASC, created_at ASC
+         LIMIT 1`,
+        [id],
+      );
+      const target = replacement.rows[0];
+      if (!target) {
+        throw new BadRequestException(
+          'At least one gallery category is required.',
+        );
+      }
+
+      const updated = await client.query(
+        `UPDATE gallery_items
+         SET category = $2, updated_at = NOW()
+         WHERE category = $1`,
+        [id, target.id],
+      );
+      await client.query('DELETE FROM gallery_categories WHERE id = $1', [id]);
+      return {
+        id,
+        deleted: true,
+        reassigned: updated.rowCount ?? 0,
+        reassignedTo: target.id,
+      };
+    });
+  }
+
+  private async assertCategoryExists(category: string) {
+    const result = await this.db.query(
+      'SELECT 1 FROM gallery_categories WHERE id = $1',
+      [category],
+    );
+    if (!result.rowCount) {
+      throw new BadRequestException('Unknown gallery category');
+    }
+  }
+
   async findById(id: string) {
     const result = await this.db.query<GalleryRow>(
       'SELECT * FROM gallery_items WHERE id = $1',
@@ -37,6 +145,7 @@ export class GalleryService {
   }
 
   async create(dto: CreateGalleryItemDto) {
+    await this.assertCategoryExists(dto.category);
     const id = dto.id
       ? slugify(dto.id, 'gallery')
       : slugify(dto.caption || dto.alt, 'gallery');
@@ -74,6 +183,9 @@ export class GalleryService {
   async update(id: string, dto: UpdateGalleryItemDto) {
     const existing = await this.findById(id);
     if (!existing) throw new NotFoundException('Gallery item not found');
+    if (dto.category !== undefined) {
+      await this.assertCategoryExists(dto.category);
+    }
     const result = await this.db.query<GalleryRow>(
       `UPDATE gallery_items SET
          src = $2,

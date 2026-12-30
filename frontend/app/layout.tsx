@@ -3,7 +3,8 @@ import type { CSSProperties } from "react";
 import { Cormorant_Garamond, Montserrat, Red_Hat_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { SmoothScroll } from "@/components/site/SmoothScroll";
-import { activeClient } from "@/config/client";
+import { WebsiteConfigProvider } from "@/components/site/WebsiteConfigProvider";
+import { getWebsiteConfig } from "@/lib/site-config/get-website-config";
 import "react-day-picker/style.css";
 import "./globals.css";
 
@@ -29,49 +30,57 @@ const redHatMono = Red_Hat_Mono({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: `${activeClient.displayName} — Reconnecting Nature in Chandragiri`,
-    template: `%s · ${activeClient.displayName}`,
-  },
-  description:
-    activeClient.description,
-  icons: {
-    icon: activeClient.assets.favicon,
-    apple: activeClient.assets.favicon,
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const website = await getWebsiteConfig();
+  return {
+    title: {
+      default: website.metadata.title,
+      template: `%s · ${website.name}`,
+    },
+    description: website.metadata.description,
+    icons: {
+      icon: website.assets.favicon,
+      apple: website.assets.favicon,
+    },
+  };
+}
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const website = await getWebsiteConfig();
+
   return (
     <html
-      lang="en"
+      lang={website.metadata.locale}
       className={`${cormorant.variable} ${montserrat.variable} ${redHatMono.variable}`}
     >
       <body
         className="bg-background text-on-surface font-sans antialiased"
-        style={{
-          "--primary": activeClient.theme.primary,
-          "--secondary": activeClient.theme.secondary,
-          "--background": activeClient.theme.background,
-          "--surface": activeClient.theme.background,
-          "--surface-bright": activeClient.theme.background,
-        } as CSSProperties}
+        style={
+          {
+            "--primary": website.theme.primary,
+            "--secondary": website.theme.secondary,
+            "--background": website.theme.background,
+            "--surface": website.theme.background,
+            "--surface-bright": website.theme.background,
+          } as CSSProperties
+        }
       >
-        <SmoothScroll />
-        {children}
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            style: {
-              background: "var(--surface-lowest)",
-              color: "var(--on-surface)",
-              border: "1px solid var(--outline-variant)",
-              borderRadius: "2px",
-              fontFamily: "var(--font-sans)",
-            },
-          }}
-        />
+        <WebsiteConfigProvider config={website}>
+          <SmoothScroll />
+          {children}
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              style: {
+                background: "var(--surface-lowest)",
+                color: "var(--on-surface)",
+                border: "1px solid var(--outline-variant)",
+                borderRadius: "2px",
+                fontFamily: "var(--font-sans)",
+              },
+            }}
+          />
+        </WebsiteConfigProvider>
       </body>
     </html>
   );

@@ -13,14 +13,18 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { activeClient } from "@/config/client";
-import { bookingMixData, bookingTrendData } from "@/lib/admin/sample-data";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 
-const mixColors = [
-  activeClient.theme.primary,
-  activeClient.theme.secondary,
-  "#9aa88f",
-];
+export type BookingTrendPoint = {
+  month: string;
+  bookings: number;
+  enquiries: number;
+};
+
+export type BookingMixPoint = {
+  name: string;
+  value: number;
+};
 
 const tooltipStyle = {
   background: "var(--surface-lowest)",
@@ -44,12 +48,18 @@ const axisTick = {
   fontFamily: "var(--font-sans)",
 };
 
-export function AdminBookingTrendChart() {
+export function AdminBookingTrendChart({
+  data,
+}: {
+  data: BookingTrendPoint[];
+}) {
+  const website = useWebsiteConfig();
+
   return (
     <div className="h-72 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
-          data={bookingTrendData}
+          data={data}
           margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
           barGap={6}
         >
@@ -84,14 +94,14 @@ export function AdminBookingTrendChart() {
           <Bar
             dataKey="bookings"
             name="Bookings"
-            fill={activeClient.theme.primary}
+            fill={website.theme.primary}
             radius={[4, 4, 0, 0]}
             barSize={18}
           />
           <Bar
             dataKey="enquiries"
             name="Enquiries"
-            fill={activeClient.theme.secondary}
+            fill={website.theme.secondary}
             radius={[4, 4, 0, 0]}
             barSize={18}
           />
@@ -101,8 +111,14 @@ export function AdminBookingTrendChart() {
   );
 }
 
-export function AdminBookingMixChart() {
-  const total = bookingMixData.reduce((sum, item) => sum + item.value, 0);
+export function AdminBookingMixChart({ data }: { data: BookingMixPoint[] }) {
+  const website = useWebsiteConfig();
+  const mixColors = [
+    website.theme.primary,
+    website.theme.secondary,
+    "#9aa88f",
+  ];
+  const total = data.reduce((sum, item) => sum + item.value, 0);
 
   return (
     <div className="space-y-4">
@@ -110,7 +126,7 @@ export function AdminBookingMixChart() {
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
-              data={bookingMixData}
+              data={data}
               dataKey="value"
               nameKey="name"
               innerRadius={62}
@@ -118,7 +134,7 @@ export function AdminBookingMixChart() {
               paddingAngle={3}
               stroke="none"
             >
-              {bookingMixData.map((entry, index) => (
+              {data.map((entry, index) => (
                 <Cell
                   key={entry.name}
                   fill={mixColors[index % mixColors.length]}
@@ -139,26 +155,35 @@ export function AdminBookingMixChart() {
       </div>
 
       <ul className="space-y-2.5">
-        {bookingMixData.map((item, index) => (
-          <li
-            key={item.name}
-            className="flex items-center justify-between gap-3 rounded-xs bg-surface-low px-3 py-2"
-          >
-            <span className="flex items-center gap-2.5">
-              <span
-                aria-hidden
-                className="h-2 w-2 rounded-full"
-                style={{
-                  backgroundColor: mixColors[index % mixColors.length],
-                }}
-              />
-              <span className="type-body-sm text-on-surface">{item.name}</span>
-            </span>
-            <span className="type-label-sm text-on-surface-variant">
-              {item.value} · {Math.round((item.value / total) * 100)}%
-            </span>
+        {data.length === 0 ? (
+          <li className="type-body-sm rounded-xs bg-surface-low px-3 py-2 text-on-surface-variant">
+            No bookings yet.
           </li>
-        ))}
+        ) : (
+          data.map((item, index) => (
+            <li
+              key={item.name}
+              className="flex items-center justify-between gap-3 rounded-xs bg-surface-low px-3 py-2"
+            >
+              <span className="flex items-center gap-2.5">
+                <span
+                  aria-hidden
+                  className="h-2 w-2 rounded-full"
+                  style={{
+                    backgroundColor: mixColors[index % mixColors.length],
+                  }}
+                />
+                <span className="type-body-sm capitalize text-on-surface">
+                  {item.name}
+                </span>
+              </span>
+              <span className="type-label-sm text-on-surface-variant">
+                {item.value} ·{" "}
+                {total > 0 ? Math.round((item.value / total) * 100) : 0}%
+              </span>
+            </li>
+          ))
+        )}
       </ul>
     </div>
   );

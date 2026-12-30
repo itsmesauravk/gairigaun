@@ -13,9 +13,11 @@ import { AuthGuard } from '../auth/auth.guard';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import {
+  CreateGalleryCategoryDto,
   CreateGalleryItemDto,
   CreateJournalPostDto,
   CreateSiteEventDto,
+  UpdateGalleryCategoryDto,
   UpdateGalleryItemDto,
   UpdateJournalPostDto,
   UpdateSiteEventDto,
@@ -42,9 +44,13 @@ export class GalleryController {
   constructor(private readonly gallery: GalleryService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List published gallery items' })
+  @ApiOperation({ summary: 'List published gallery items and categories' })
   async list() {
-    return { items: await this.gallery.listPublic() };
+    const [items, categories] = await Promise.all([
+      this.gallery.listPublic(),
+      this.gallery.listCategories(),
+    ]);
+    return { items, categories };
   }
 }
 
@@ -135,6 +141,42 @@ export class AdminGalleryController {
   @ApiOperation({ summary: 'Delete a gallery item' })
   remove(@Param('id') id: string) {
     return this.gallery.remove(id);
+  }
+}
+
+@ApiTags('Admin — Gallery')
+@ApiBearerAuth()
+@Controller('admin/gallery-categories')
+@UseGuards(AuthGuard, PermissionsGuard)
+export class AdminGalleryCategoriesController {
+  constructor(private readonly gallery: GalleryService) {}
+
+  @Get()
+  @Permissions('content.view')
+  @ApiOperation({ summary: 'List gallery categories' })
+  async list() {
+    return { categories: await this.gallery.listCategories() };
+  }
+
+  @Post()
+  @Permissions('content.publish')
+  @ApiOperation({ summary: 'Create a gallery category' })
+  create(@Body() dto: CreateGalleryCategoryDto) {
+    return this.gallery.createCategory(dto);
+  }
+
+  @Patch(':id')
+  @Permissions('content.publish')
+  @ApiOperation({ summary: 'Rename a gallery category' })
+  update(@Param('id') id: string, @Body() dto: UpdateGalleryCategoryDto) {
+    return this.gallery.updateCategory(id, dto);
+  }
+
+  @Delete(':id')
+  @Permissions('content.publish')
+  @ApiOperation({ summary: 'Delete a gallery category' })
+  remove(@Param('id') id: string) {
+    return this.gallery.removeCategory(id);
   }
 }
 

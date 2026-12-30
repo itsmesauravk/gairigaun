@@ -1,4 +1,7 @@
-import { activeClient, type ClientFeatures } from "./client";
+import { defaultWebsiteConfig } from "./website";
+import type { WebsiteFeatures } from "@/lib/site-config/types";
+
+export type ClientFeatures = WebsiteFeatures;
 
 export type AdminIconName =
   | "dashboard"
@@ -118,6 +121,12 @@ export const adminNavigation: AdminNavGroup[] = [
         description: "Admin accounts, roles and permissions",
       },
       {
+        label: "2FA security",
+        href: "/admin/2fa",
+        icon: "shield",
+        description: "Two-factor authentication and backup codes",
+      },
+      {
         label: "Settings",
         href: "/admin/settings",
         icon: "settings",
@@ -127,12 +136,15 @@ export const adminNavigation: AdminNavGroup[] = [
   },
 ];
 
-export function getAdminNavigation(roles: readonly string[]): AdminNavGroup[] {
+export function getAdminNavigation(
+  roles: readonly string[],
+  features: WebsiteFeatures = defaultWebsiteConfig.features,
+): AdminNavGroup[] {
   return adminNavigation
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => {
-        if (item.feature && !activeClient.features[item.feature]) return false;
+        if (item.feature && !features[item.feature]) return false;
         if (item.roles && !item.roles.some((role) => roles.includes(role))) {
           return false;
         }

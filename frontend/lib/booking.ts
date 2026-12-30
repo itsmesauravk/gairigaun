@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, isValid, parseISO } from "date-fns";
-import { villas, type Villa } from "@/lib/content";
+import { villas as defaultVillas, type Villa } from "@/lib/content";
 
 export const DEPOSIT_RATE = 0.3;
 
@@ -15,7 +15,10 @@ export function depositAmount(total: number): number {
   return Math.round(total * DEPOSIT_RATE);
 }
 
-export function findVilla(id?: string): Villa | undefined {
+export function findVilla(
+  id: string | undefined,
+  villas: Villa[] = defaultVillas,
+): Villa | undefined {
   return villas.find((villa) => villa.id === id);
 }
 

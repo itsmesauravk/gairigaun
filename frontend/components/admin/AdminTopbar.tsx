@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { activeClient } from "@/config/client";
 import { findAdminNavItem } from "@/config/admin";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { AdminBrand } from "./AdminBrand";
 import { AdminIcon } from "./AdminIcon";
 import { AdminNotifications } from "./AdminNotifications";
@@ -15,6 +15,7 @@ type AdminTopbarProps = {
 };
 
 export function AdminTopbar({ pathname, roles, onOpenMenu }: AdminTopbarProps) {
+  const website = useWebsiteConfig();
   const current = findAdminNavItem(pathname);
 
   return (
@@ -31,7 +32,7 @@ export function AdminTopbar({ pathname, roles, onOpenMenu }: AdminTopbarProps) {
           </button>
           <Link
             href="/admin"
-            aria-label={`${activeClient.shortName} admin dashboard`}
+            aria-label={`${website.shortName} admin dashboard`}
             className="inline-flex lg:hidden"
           >
             <AdminBrand variant="mark" className="h-9 w-auto" />

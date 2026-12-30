@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { activeClient } from "@/config/client";
 import { getAdminNavigation } from "@/config/admin";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import type { AuthUser } from "@/lib/auth/backend";
 import { cn } from "@/lib/cn";
 import { AdminAvatar } from "./AdminAvatar";
@@ -30,7 +31,8 @@ export function AdminSidebar({
   onClose,
   className,
 }: AdminSidebarProps) {
-  const groups = getAdminNavigation(user.roles);
+  const website = useWebsiteConfig();
+  const groups = getAdminNavigation(user.roles, website.features);
   const isSuperAdmin = user.roles.includes("super_admin");
 
   return (
@@ -44,7 +46,7 @@ export function AdminSidebar({
         <Link
           href="/admin"
           onClick={onNavigate}
-          aria-label={`${activeClient.shortName} admin dashboard`}
+          aria-label={`${website.shortName} admin dashboard`}
           className="inline-flex"
         >
           <AdminBrand priority className="h-20 w-auto" />

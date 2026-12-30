@@ -7,20 +7,17 @@ import {
   isAdminUser,
 } from "@/lib/auth/constants";
 
-function redirectToLogin(request: NextRequest, nextPath: string) {
-  const url = request.nextUrl.clone();
-  url.pathname = "/admin/login";
-  url.search = `?next=${encodeURIComponent(nextPath)}`;
-  return NextResponse.redirect(url);
-}
-
 function redirectToLogout(
   request: NextRequest,
   reason: "expired" | "forbidden",
+  nextPath?: string,
 ) {
   const url = request.nextUrl.clone();
   url.pathname = "/api/auth/logout";
   url.search = `?reason=${reason}`;
+  if (nextPath && nextPath !== "/admin") {
+    url.searchParams.set("next", nextPath);
+  }
   return NextResponse.redirect(url);
 }
 
@@ -43,14 +40,14 @@ export async function proxy(request: NextRequest) {
   const nextPath = `${pathname}${search}`;
 
   if (!accessToken && !refreshToken) {
-    return redirectToLogin(request, nextPath);
+    return redirectToLogout(request, "expired", nextPath);
   }
 
   if (accessToken) {
     const user = await fetchCurrentUser(accessToken);
     if (user) {
       if (!isAdminUser(user)) {
-        return redirectToLogout(request, "forbidden");
+        return redirectToLogout(request, "forbidden", nextPath);
       }
 
       // Pass the verified user to server components so they don't need to
@@ -71,9 +68,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return redirectToLogout(request, "expired");
+  return redirectToLogout(request, "expired", nextPath);
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin", "/admin/:path*"],
 };

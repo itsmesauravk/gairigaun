@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  addDays,
   addMonths,
   eachDayOfInterval,
   endOfMonth,
@@ -27,27 +28,134 @@ import {
   EventEnquiryForm,
   type EventEnquiryPrefill,
 } from "@/components/site/EventEnquiryForm";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
-import { events, whatsappUrl, type EventItem } from "@/lib/content";
+import { events as fallbackEvents, type EventItem } from "@/lib/content";
 import { formatIsoDate } from "@/lib/format";
+import { interpolateCopy } from "@/lib/site-config/copy";
+import { whatsappUrl } from "@/lib/site-config/url";
 
 const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MAX_UPCOMING_EVENTS = 3;
 
-const initialMonth = startOfMonth(parseISO(events[0].date));
-const initialDate = events[0].date;
+type EventRange = "7d" | "1m" | "3m";
+
+const fallbackInitialDate = fallbackEvents[0]?.date;
 
 export function Events() {
-  const [month, setMonth] = useState(initialMonth);
-  const [selectedDate, setSelectedDate] = useState(initialDate);
+  const website = useWebsiteConfig();
+  const copy = website.sections.events;
+  const [todayIso, setTodayIso] = useState<string | null>(null);
+  const [events, setEvents] = useState<EventItem[]>(fallbackEvents);
+  const [month, setMonth] = useState(() =>
+    startOfMonth(parseISO(fallbackInitialDate ?? "2027-01-01")),
+  );
+  const [range, setRange] = useState<EventRange>("3m");
+  const [selectedDate, setSelectedDate] = useState("");
   const [prefill, setPrefill] = useState<EventEnquiryPrefill | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/events", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { events?: EventItem[] } | EventItem[] | null) => {
+        if (cancelled) return;
+        const currentIso = format(new Date(), "yyyy-MM-dd");
+        setTodayIso(currentIso);
+        const nextEvents = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.events)
+            ? data.events
+            : null;
+        if (!nextEvents) {
+          setMonth(startOfMonth(parseISO(currentIso)));
+          return;
+        }
+        const upcoming = nextEvents
+          .filter((event) => event.date >= currentIso)
+          .sort((a, b) => a.date.localeCompare(b.date));
+        setEvents(nextEvents);
+        setSelectedDate("");
+        setMonth(
+          startOfMonth(
+            parseISO(upcoming[0]?.date ?? currentIso),
+          ),
+        );
+      })
+      .catch(() => {
+        // Keep the built-in events if the API is unavailable.
+        if (!cancelled) {
+          setTodayIso(format(new Date(), "yyyy-MM-dd"));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const upcomingEvents = useMemo(
+    () =>
+      [...events]
+        .filter((event) => !todayIso || event.date >= todayIso)
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    [events, todayIso],
+  );
 
   const eventDateCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    events.forEach((event) => {
+    upcomingEvents.forEach((event) => {
       counts.set(event.date, (counts.get(event.date) ?? 0) + 1);
     });
     return counts;
-  }, []);
+  }, [upcomingEvents]);
+
+  const rangeCutoff = useMemo(() => {
+    if (!todayIso) return null;
+    const base = parseISO(todayIso);
+    if (range === "7d") return format(addDays(base, 7), "yyyy-MM-dd");
+    if (range === "1m") return format(addMonths(base, 1), "yyyy-MM-dd");
+    return format(addMonths(base, 3), "yyyy-MM-dd");
+  }, [range, todayIso]);
+
+  const rangeEvents = useMemo(
+    () =>
+      upcomingEvents.filter(
+        (event) => !rangeCutoff || event.date <= rangeCutoff,
+      ),
+    [rangeCutoff, upcomingEvents],
+  );
+
+  const selectedDateEvents = useMemo(
+    () =>
+      selectedDate
+        ? upcomingEvents.filter((event) => event.date === selectedDate)
+        : [],
+    [selectedDate, upcomingEvents],
+  );
+
+  const visibleEvents = (
+    selectedDate ? selectedDateEvents : rangeEvents
+  ).slice(0, MAX_UPCOMING_EVENTS);
+
+  const hasSelectedDate = Boolean(selectedDate);
+  const heading = hasSelectedDate
+    ? selectedDateEvents.length > 0
+      ? interpolateCopy(copy.selectedDateHeading, {
+          date: formatIsoDate(selectedDate, "d MMMM yyyy"),
+        })
+      : copy.noEventsForDateHeading
+    : upcomingEvents.length === 0
+      ? copy.emptyHeading
+      : rangeEvents.length === 0
+        ? copy.noEventsInRangeHeading
+        : copy.upcomingHeading;
+
+  const rangeOptions: { id: EventRange; label: string }[] = [
+    { id: "7d", label: copy.filter7DaysLabel },
+    { id: "1m", label: copy.filter1MonthLabel },
+    { id: "3m", label: copy.filter3MonthsLabel },
+  ];
 
   const days = useMemo(
     () =>
@@ -58,22 +166,23 @@ export function Events() {
     [month],
   );
 
-  const monthKey = format(month, "yyyy-MM");
-  const monthEvents = events.filter((event) => event.date.startsWith(monthKey));
-
   function changeMonth(delta: number) {
-    const next = addMonths(month, delta);
-    setMonth(next);
-    const nextKey = format(next, "yyyy-MM");
-    const firstEvent = events.find((event) => event.date.startsWith(nextKey));
-    setSelectedDate(firstEvent?.date ?? "");
+    setMonth((current) => addMonths(current, delta));
+    setSelectedDate("");
+  }
+
+  function selectDate(date: string) {
+    setSelectedDate((current) => (current === date ? "" : date));
   }
 
   function enquireFor(event: EventItem) {
     setPrefill((previous) => ({
       eventType: event.enquiryType,
       date: event.date,
-      notes: `I'd like to know more about ${event.title} (${formatIsoDate(event.date)}).`,
+      notes: interpolateCopy(copy.enquiryNotesTemplate, {
+        title: event.title,
+        date: formatIsoDate(event.date),
+      }),
       nonce: (previous?.nonce ?? 0) + 1,
     }));
   }
@@ -82,9 +191,9 @@ export function Events() {
     <Section tone="surface" id="events">
       <Reveal>
         <SectionHeading
-          eyebrow="Events"
-          title="Gatherings in the garden."
-          description="From festival brunches to long-table dinners and private celebrations, our calendar is full of good reasons to come up the hill."
+          eyebrow={copy.eyebrow}
+          title={copy.title}
+          description={copy.description}
         />
       </Reveal>
 
@@ -95,7 +204,7 @@ export function Events() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="type-label-md uppercase text-secondary">
-                  Event calendar
+                  {copy.calendarLabel}
                 </p>
                 <h3 className="type-headline-sm mt-1 text-on-surface tabular-nums">
                   {format(month, "MMMM yyyy")}
@@ -155,16 +264,16 @@ export function Events() {
                   <button
                     key={iso}
                     type="button"
-                    onClick={() => setSelectedDate(iso)}
+                    onClick={() => selectDate(iso)}
                     aria-label={`${format(day, "d MMMM yyyy")}${
                       eventCount > 0
-                        ? `, ${eventCount} ${eventCount === 1 ? "event" : "events"}`
+                        ? `, ${eventCount} ${eventCount === 1 ? copy.eventSingular : copy.eventPlural}`
                         : ""
                     }`}
                     aria-pressed={selected}
                     className={cn(
                       "type-body-sm relative flex aspect-square items-center justify-center rounded-full tabular-nums transition-all duration-150",
-                      selected
+                      selected && eventCount > 0
                         ? "bg-primary font-bold text-on-primary shadow-soft"
                         : eventCount > 0
                           ? "bg-primary/10 font-bold text-primary hover:bg-primary/20"
@@ -186,39 +295,100 @@ export function Events() {
               })}
             </div>
 
-            <div className="mt-6 flex items-center justify-between gap-4 border-t border-outline-variant/50 pt-4">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/50 pt-4">
               <p className="type-body-sm text-on-surface-variant">
                 {selectedDate
-                  ? `Selected · ${formatIsoDate(selectedDate, "d MMMM yyyy")}`
-                  : "Choose a highlighted date to explore events."}
+                  ? `${copy.selectedDatePrefix} · ${formatIsoDate(selectedDate, "d MMMM yyyy")}`
+                  : copy.chooseDatePrompt}
               </p>
-              <span className="inline-flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-primary" />
-                <span className="type-label-sm uppercase text-on-surface-variant">
-                  Event day
+              <div className="flex items-center gap-3">
+                {selectedDate ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate("")}
+                    className="type-label-sm uppercase text-primary underline-offset-4 transition-colors duration-150 hover:underline"
+                  >
+                    {copy.clearFilterLabel}
+                  </button>
+                ) : null}
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-primary" />
+                  <span className="type-label-sm uppercase text-on-surface-variant">
+                    {copy.eventDayLabel}
+                  </span>
                 </span>
-              </span>
+              </div>
             </div>
           </div>
         </Reveal>
 
         {/* Event list */}
         <Reveal delay={0.08}>
+          <div className="mb-5 space-y-2">
+            <p className="type-label-sm uppercase text-on-surface-variant">
+              {copy.filterLabel}
+            </p>
+            <div
+              role="group"
+              aria-label={copy.filterLabel}
+              className="flex flex-wrap gap-2"
+            >
+              {rangeOptions.map((option) => {
+                const active = !selectedDate && range === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setRange(option.id);
+                      setSelectedDate("");
+                    }}
+                    className={cn(
+                      "type-label-md inline-flex items-center rounded-full border px-4 py-2 uppercase transition-all duration-150 ease-out",
+                      active
+                        ? "border-primary bg-primary text-on-primary shadow-soft"
+                        : "border-outline-variant bg-transparent text-on-surface-variant hover:border-primary/60 hover:text-primary",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex items-center justify-between gap-4">
-            <h3 className="type-title-lg text-on-surface">
-              {monthEvents.length > 0
-                ? `What's on in ${format(month, "MMMM")}`
-                : `Nothing on the calendar in ${format(month, "MMMM")}`}
-            </h3>
+            <h3 className="type-title-lg text-on-surface">{heading}</h3>
             <span className="type-label-sm uppercase text-on-surface-variant">
-              {monthEvents.length}{" "}
-              {monthEvents.length === 1 ? "event" : "events"}
+              {visibleEvents.length}{" "}
+              {visibleEvents.length === 1
+                ? copy.eventSingular
+                : copy.eventPlural}
             </span>
           </div>
 
-          {monthEvents.length > 0 ? (
+          {hasSelectedDate && selectedDateEvents.length === 0 ? (
+            <div className="mt-4 rounded-xs border border-dashed border-outline-variant bg-surface-low p-8 text-center">
+              <MapPinIcon className="mx-auto h-7 w-7 text-primary/70" />
+              <p className="type-title-md mt-3 text-on-surface">
+                {copy.noEventsForDateHeading}
+              </p>
+              <p className="type-body-sm mt-1 text-on-surface-variant">
+                {copy.noEventsForDateDescription}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => setSelectedDate("")}
+              >
+                {copy.clearFilterLabel}
+              </Button>
+            </div>
+          ) : visibleEvents.length > 0 ? (
             <div className="mt-4 space-y-4">
-              {monthEvents.map((event) => {
+              {visibleEvents.map((event) => {
                 const date = parseISO(event.date);
                 const selected = selectedDate === event.date;
                 return (
@@ -267,21 +437,26 @@ export function Events() {
                           <div className="flex flex-wrap items-center gap-3">
                             <a
                               href={whatsappUrl(
-                                `Namaste Gairigaun! I'd like to know more about ${event.title} on ${formatIsoDate(event.date)}.`,
+                                website,
+                                interpolateCopy(copy.eventWhatsappMessage, {
+                                  site: website.shortName,
+                                  title: event.title,
+                                  date: formatIsoDate(event.date),
+                                }),
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="type-label-md inline-flex items-center gap-1.5 uppercase text-on-surface-variant transition-colors duration-150 hover:text-primary"
                             >
                               <WhatsAppIcon className="h-4 w-4" />
-                              WhatsApp
+                              {copy.whatsappLabel}
                             </a>
                             <Button
                               variant="primary"
                               size="sm"
                               onClick={() => enquireFor(event)}
                             >
-                              Enquire
+                              {copy.enquireLabel}
                             </Button>
                           </div>
                         </div>
@@ -291,13 +466,24 @@ export function Events() {
                 );
               })}
             </div>
+          ) : upcomingEvents.length > 0 ? (
+            <div className="mt-4 rounded-xs border border-dashed border-outline-variant bg-surface-low p-8 text-center">
+              <MapPinIcon className="mx-auto h-7 w-7 text-primary/70" />
+              <p className="type-title-md mt-3 text-on-surface">
+                {copy.noEventsInRangeHeading}
+              </p>
+              <p className="type-body-sm mt-1 text-on-surface-variant">
+                {copy.noEventsInRangeDescription}
+              </p>
+            </div>
           ) : (
             <div className="mt-4 rounded-xs border border-dashed border-outline-variant bg-surface-low p-8 text-center">
               <MapPinIcon className="mx-auto h-7 w-7 text-primary/70" />
-              <p className="type-body-md mt-3 text-on-surface-variant">
-                We host private celebrations and gatherings all year round.
-                Pick a highlighted month or send us an enquiry and we will plan
-                something around your date.
+              <p className="type-title-md mt-3 text-on-surface">
+                {copy.emptyHeading}
+              </p>
+              <p className="type-body-sm mt-1 text-on-surface-variant">
+                {copy.emptyDescription}
               </p>
             </div>
           )}

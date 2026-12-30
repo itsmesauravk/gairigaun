@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { getAdminNavigation } from "@/config/admin";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
 import { AdminIcon } from "./AdminIcon";
 
@@ -13,12 +14,13 @@ export function AdminQuickSearch({
   roles: readonly string[];
   className?: string;
 }) {
+  const website = useWebsiteConfig();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
 
   const items = useMemo(
-    () => getAdminNavigation(roles).flatMap((group) => group.items),
-    [roles],
+    () => getAdminNavigation(roles, website.features).flatMap((group) => group.items),
+    [roles, website.features],
   );
   const normalized = query.trim().toLowerCase();
   const results = normalized

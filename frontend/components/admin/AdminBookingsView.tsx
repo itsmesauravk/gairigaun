@@ -1,18 +1,33 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { SelectField } from "@/components/ui/SelectField";
 import { TextareaField } from "@/components/ui/TextareaField";
-import { defaultPackages, events, villas } from "@/lib/content";
+import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
+import type {
+  Booking,
+  BookingStatus,
+  EventEnquiryRecord,
+  PaymentRecord,
+  PackageRecord,
+  SiteEventRecord,
+  VillaRecord,
+} from "@/lib/admin/types";
+import {
+  defaultPackages as fallbackPackages,
+  events as fallbackEvents,
+  villas as fallbackVillas,
+} from "@/lib/content";
 import { formatIsoDate, formatNpr } from "@/lib/format";
-import { sampleBookings } from "@/lib/admin/sample-data";
-import type { Booking, BookingStatus } from "@/lib/admin/types";
 import { AdminAvatar } from "./AdminAvatar";
 import { AdminDataTable, type AdminColumn } from "./AdminDataTable";
+import { AdminEmptyState } from "./AdminEmptyState";
 import { AdminIcon } from "./AdminIcon";
 import { AdminSearchField } from "./AdminSearchField";
 import { AdminStatusBadge } from "./AdminStatusBadge";
@@ -20,6 +35,7 @@ import { AdminTabs } from "./AdminTabs";
 
 type TabId = "all" | BookingStatus;
 type TypeFilter = "all" | Booking["type"];
+type SectionId = "bookings" | "enquiries" | "payments";
 
 const tabs: { id: TabId; label: string }[] = [
   { id: "all", label: "All" },
@@ -29,30 +45,214 @@ const tabs: { id: TabId; label: string }[] = [
   { id: "cancelled", label: "Cancelled" },
 ];
 
+const enquiryStatusTone = {
+  pending: "secondary",
+  contacted: "primary",
+  closed: "neutral",
+} as const;
+
+type ItemOption = { id: string; name: string };
+
 const emptyForm = {
   guestName: "",
   guestEmail: "",
   guestPhone: "",
   type: "stay" as Booking["type"],
-  item: villas[0]?.name ?? "",
+  item: "",
   checkIn: "",
   checkOut: "",
   guests: 2,
+  amount: 0,
   notes: "",
 };
 
+function escapeCsv(value: unknown): string {
+  const text = value == null ? "" : String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function downloadCsv(filename: string, rows: (string | number)[][]) {
+  const csv = rows.map((row) => row.map(escapeCsv).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function AdminBookingsView() {
-  const [bookings, setBookings] = useState<Booking[]>(sampleBookings);
+  const [section, setSection] = useState<SectionId>("bookings");
+
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookingsTotal, setBookingsTotal] = useState(0);
+  const [loadingBookings, setLoadingBookings] = useState(true);
+  const [bookingsError, setBookingsError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("all");
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [selected, setSelected] = useState<Booking | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [creating, setCreating] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const [villaOptions, setVillaOptions] = useState<ItemOption[]>(() =>
+    fallbackVillas.map((item) => ({ id: item.id, name: item.name })),
+  );
+  const [packageOptions, setPackageOptions] = useState<ItemOption[]>(() =>
+    fallbackPackages.map((item) => ({ id: item.id, name: item.name })),
+  );
+  const [eventOptions, setEventOptions] = useState<ItemOption[]>(() =>
+    fallbackEvents.map((item) => ({ id: item.id, name: item.title })),
+  );
+
+  const [enquiries, setEnquiries] = useState<EventEnquiryRecord[]>([]);
+  const [loadingEnquiries, setLoadingEnquiries] = useState(false);
+  const [enquiriesError, setEnquiriesError] = useState<string | null>(null);
+  const [updatingEnquiryId, setUpdatingEnquiryId] = useState<string | null>(
+    null,
+  );
+
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [loadingPayments, setLoadingPayments] = useState(false);
+  const [paymentsError, setPaymentsError] = useState<string | null>(null);
+
+  async function fetchBookings() {
+    try {
+      const data = await adminFetch<{
+        bookings: Booking[];
+        total: number;
+      }>("bookings?limit=200");
+      setBookings(data.bookings);
+      setBookingsTotal(data.total);
+    } catch (error) {
+      const message = getAdminErrorMessage(error, "Could not load bookings.");
+      setBookingsError(message);
+      toast.error(message);
+    } finally {
+      setLoadingBookings(false);
+    }
+  }
+
+  function retryBookings() {
+    setLoadingBookings(true);
+    setBookingsError(null);
+    void fetchBookings();
+  }
+
+  function handleSectionChange(id: string) {
+    const next = id as SectionId;
+    setSection(next);
+    if (next === "enquiries" && enquiries.length === 0 && !enquiriesError) {
+      void loadEnquiries();
+    }
+    if (next === "payments" && payments.length === 0 && !paymentsError) {
+      void loadPayments();
+    }
+  }
+
+
+
+  async function loadEnquiries() {
+    setLoadingEnquiries(true);
+    setEnquiriesError(null);
+    try {
+      const data = await adminFetch<{ enquiries: EventEnquiryRecord[] }>(
+        "event-enquiries?limit=200",
+      );
+      setEnquiries(data.enquiries);
+    } catch (error) {
+      const message = getAdminErrorMessage(
+        error,
+        "Could not load event enquiries.",
+      );
+      setEnquiriesError(message);
+      toast.error(message);
+    } finally {
+      setLoadingEnquiries(false);
+    }
+  }
+
+  async function loadPayments() {
+    setLoadingPayments(true);
+    setPaymentsError(null);
+    try {
+      const data = await adminFetch<{ payments: PaymentRecord[] }>(
+        "payments?limit=200",
+      );
+      setPayments(data.payments);
+    } catch (error) {
+      const message = getAdminErrorMessage(error, "Could not load payments.");
+      setPaymentsError(message);
+      toast.error(message);
+    } finally {
+      setLoadingPayments(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    adminFetch<{ bookings: Booking[]; total: number }>("bookings?limit=200")
+      .then((data) => {
+        if (!active) return;
+        setBookings(data.bookings);
+        setBookingsTotal(data.total);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const message = getAdminErrorMessage(error, "Could not load bookings.");
+        setBookingsError(message);
+        toast.error(message);
+      })
+      .finally(() => {
+        if (active) setLoadingBookings(false);
+      });
+    void Promise.allSettled([
+      adminFetch<VillaRecord[]>("villas"),
+      adminFetch<{ packages: PackageRecord[] }>("packages"),
+      adminFetch<{ events: SiteEventRecord[] }>("events"),
+    ]).then(([villasResult, packagesResult, eventsResult]) => {
+      if (!active) return;
+      if (villasResult.status === "fulfilled" && villasResult.value.length) {
+        setVillaOptions(
+          villasResult.value
+            .filter((item) => item.status === "published")
+            .map((item) => ({ id: item.id, name: item.name })),
+        );
+      }
+      if (
+        packagesResult.status === "fulfilled" &&
+        packagesResult.value.packages.length
+      ) {
+        setPackageOptions(
+          packagesResult.value.packages
+            .filter((item) => item.active)
+            .map((item) => ({ id: item.id, name: item.name })),
+        );
+      }
+      if (
+        eventsResult.status === "fulfilled" &&
+        eventsResult.value.events.length
+      ) {
+        setEventOptions(
+          eventsResult.value.events
+            .filter((item) => item.status === "published")
+            .map((item) => ({ id: item.id, name: item.title })),
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const counts = useMemo(() => {
     const result: Record<TabId, number> = {
-      all: bookings.length,
+      all: bookingsTotal || bookings.length,
       pending: 0,
       confirmed: 0,
       completed: 0,
@@ -60,7 +260,7 @@ export function AdminBookingsView() {
     };
     for (const booking of bookings) result[booking.status] += 1;
     return result;
-  }, [bookings]);
+  }, [bookings, bookingsTotal]);
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -80,60 +280,187 @@ export function AdminBookingsView() {
     });
   }, [activeTab, bookings, query, typeFilter]);
 
-  function updateBookingStatus(id: string, status: BookingStatus) {
-    setBookings((items) =>
-      items.map((item) => (item.id === id ? { ...item, status } : item)),
-    );
-    setSelected((current) =>
-      current && current.id === id ? { ...current, status } : current,
-    );
-    const labels: Record<BookingStatus, string> = {
-      pending: "marked as pending",
-      confirmed: "confirmed",
-      completed: "marked as completed",
-      cancelled: "cancelled",
-    };
-    toast.success(`Booking ${labels[status]} (UI preview).`);
+  const itemOptions =
+    form.type === "stay"
+      ? villaOptions
+      : form.type === "package"
+        ? packageOptions
+        : form.type === "event"
+          ? eventOptions
+          : [];
+
+  function openNewBooking() {
+    const defaultType: Booking["type"] = "stay";
+    setForm({
+      ...emptyForm,
+      type: defaultType,
+      item: villaOptions[0]?.name ?? "",
+    });
+    setNewOpen(true);
   }
 
-  function handleCreate(event: FormEvent<HTMLFormElement>) {
+  async function updateBookingStatus(id: string, status: BookingStatus) {
+    setUpdatingId(id);
+    try {
+      const updated = await adminFetch<Booking>(
+        status === "cancelled"
+          ? `bookings/${id}/cancel`
+          : `bookings/${id}/status`,
+        status === "cancelled"
+          ? { method: "PATCH" }
+          : { method: "PATCH", body: JSON.stringify({ status }) },
+      );
+      setBookings((items) =>
+        items.map((item) => (item.id === id ? updated : item)),
+      );
+      setSelected((current) =>
+        current && current.id === id ? updated : current,
+      );
+      const labels: Record<BookingStatus, string> = {
+        pending: "marked as pending",
+        confirmed: "confirmed",
+        completed: "marked as completed",
+        cancelled: "cancelled",
+      };
+      toast.success(`Booking ${labels[status]}.`);
+    } catch (error) {
+      toast.error(
+        getAdminErrorMessage(error, "Could not update the booking."),
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
       !form.guestName.trim() ||
       !form.guestEmail.trim() ||
       !form.checkIn ||
-      !form.checkOut
+      !form.checkOut ||
+      !form.item.trim()
     ) {
-      toast.error("Please complete the guest, email and date fields.");
+      toast.error("Please complete the guest, email, item and date fields.");
       return;
     }
     if (form.checkOut < form.checkIn) {
       toast.error("Check-out must be on or after check-in.");
       return;
     }
-    const booking: Booking = {
-      id: `bk-${Date.now()}`,
-      reference: `GR-${Math.floor(1000 + Math.random() * 9000)}`,
-      guestName: form.guestName.trim(),
-      guestEmail: form.guestEmail.trim(),
-      guestPhone: form.guestPhone.trim() || "—",
-      item: form.item,
-      type: form.type,
-      checkIn: form.checkIn,
-      checkOut: form.checkOut,
-      guests: Number(form.guests) || 1,
-      amount: 0,
-      status: "pending",
-      createdAt: new Date().toISOString().slice(0, 10),
-      notes: form.notes.trim() || undefined,
-    };
-    setBookings((items) => [booking, ...items]);
-    setActiveTab("all");
-    setQuery("");
-    setTypeFilter("all");
-    setForm(emptyForm);
-    setNewOpen(false);
-    toast.success("Booking draft created (UI preview).");
+
+    setCreating(true);
+    const optionList =
+      form.type === "stay"
+        ? villaOptions
+        : form.type === "package"
+          ? packageOptions
+          : form.type === "event"
+            ? eventOptions
+            : [];
+    const matched = optionList.find((option) => option.name === form.item);
+
+    try {
+      const created = await adminFetch<Booking>("bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          guestName: form.guestName.trim(),
+          guestEmail: form.guestEmail.trim(),
+          guestPhone: form.guestPhone.trim() || undefined,
+          type: form.type,
+          item: form.item.trim(),
+          checkIn: form.checkIn,
+          checkOut: form.checkOut,
+          guests: Math.max(1, Math.round(Number(form.guests) || 1)),
+          amount: Math.max(0, Math.round(Number(form.amount) || 0)),
+          notes: form.notes.trim() || undefined,
+          ...(form.type === "stay" && matched ? { villaId: matched.id } : {}),
+          ...(form.type === "package" && matched
+            ? { packageId: matched.id }
+            : {}),
+          ...(form.type === "event" && matched ? { eventId: matched.id } : {}),
+        }),
+      });
+      setBookings((items) => [created, ...items]);
+      setBookingsTotal((total) => total + 1);
+      setActiveTab("all");
+      setQuery("");
+      setTypeFilter("all");
+      setForm(emptyForm);
+      setNewOpen(false);
+      toast.success(`Booking ${created.reference} created.`);
+    } catch (error) {
+      toast.error(getAdminErrorMessage(error, "Could not create the booking."));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function updateEnquiryStatus(
+    id: string,
+    status: EventEnquiryRecord["status"],
+  ) {
+    setUpdatingEnquiryId(id);
+    try {
+      const updated = await adminFetch<EventEnquiryRecord>(
+        `event-enquiries/${id}/status`,
+        { method: "PATCH", body: JSON.stringify({ status }) },
+      );
+      setEnquiries((items) =>
+        items.map((item) => (item.id === id ? updated : item)),
+      );
+      toast.success(`Enquiry marked as ${status}.`);
+    } catch (error) {
+      toast.error(
+        getAdminErrorMessage(error, "Could not update the enquiry."),
+      );
+    } finally {
+      setUpdatingEnquiryId(null);
+    }
+  }
+
+  function exportBookings() {
+    if (!filtered.length) {
+      toast.info("There are no bookings to export.");
+      return;
+    }
+    downloadCsv(
+      "gairigaun-bookings.csv",
+      [
+        [
+          "Reference",
+          "Guest",
+          "Email",
+          "Phone",
+          "Item",
+          "Type",
+          "Check-in",
+          "Check-out",
+          "Guests",
+          "Amount",
+          "Deposit",
+          "Paid",
+          "Status",
+          "Created",
+        ],
+        ...filtered.map((booking) => [
+          booking.reference,
+          booking.guestName,
+          booking.guestEmail,
+          booking.guestPhone,
+          booking.item,
+          booking.type,
+          booking.checkIn,
+          booking.checkOut,
+          booking.guests,
+          booking.amount,
+          booking.deposit ?? 0,
+          booking.amountPaid ?? 0,
+          booking.status,
+          booking.createdAt,
+        ]),
+      ],
+    );
   }
 
   const columns: AdminColumn<Booking>[] = [
@@ -218,403 +545,758 @@ export function AdminBookingsView() {
     },
   ];
 
-  const itemOptions =
-    form.type === "stay"
-      ? villas.map((villa) => villa.name)
-      : form.type === "package"
-        ? defaultPackages.map((pkg) => pkg.name)
-        : events.map((event) => event.title);
+  const enquiryColumns: AdminColumn<EventEnquiryRecord>[] = [
+    {
+      key: "reference",
+      header: "Reference",
+      render: (enquiry) => (
+        <span className="type-label-sm uppercase text-on-surface-variant">
+          {enquiry.reference}
+        </span>
+      ),
+    },
+    {
+      key: "guest",
+      header: "Contact",
+      render: (enquiry) => (
+        <div>
+          <p className="type-label-md text-on-surface">{enquiry.name}</p>
+          <p className="type-body-sm text-on-surface-variant">
+            {enquiry.email}
+          </p>
+          <p className="type-body-sm text-on-surface-variant">
+            {enquiry.phone}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "event",
+      header: "Event",
+      render: (enquiry) => (
+        <div>
+          <p className="type-body-sm text-on-surface">{enquiry.eventType}</p>
+          <p className="type-label-sm mt-0.5 uppercase text-outline">
+            {formatIsoDate(enquiry.date, "d MMM yyyy")} · {enquiry.guests}{" "}
+            guests
+          </p>
+          {enquiry.organisation ? (
+            <p className="type-body-sm text-on-surface-variant">
+              {enquiry.organisation}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (enquiry) => (
+        <Badge tone={enquiryStatusTone[enquiry.status]}>
+          {enquiry.status.charAt(0).toUpperCase() + enquiry.status.slice(1)}
+        </Badge>
+      ),
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (enquiry) => (
+        <div className="flex justify-end gap-1">
+          {enquiry.status === "pending" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={updatingEnquiryId === enquiry.id}
+              onClick={() => void updateEnquiryStatus(enquiry.id, "contacted")}
+            >
+              Mark contacted
+            </Button>
+          ) : null}
+          {enquiry.status !== "closed" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={updatingEnquiryId === enquiry.id}
+              onClick={() => void updateEnquiryStatus(enquiry.id, "closed")}
+            >
+              Close
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
+
+  const paymentColumns: AdminColumn<PaymentRecord>[] = [
+    {
+      key: "reference",
+      header: "Reference",
+      render: (payment) => (
+        <span className="type-label-sm uppercase text-on-surface-variant">
+          {payment.reference}
+        </span>
+      ),
+    },
+    {
+      key: "guest",
+      header: "Guest",
+      render: (payment) => (
+        <div>
+          <p className="type-label-md text-on-surface">{payment.name}</p>
+          <p className="type-body-sm text-on-surface-variant">
+            {payment.email}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "villa",
+      header: "Stay",
+      render: (payment) => (
+        <div>
+          <p className="type-body-sm text-on-surface">{payment.villa}</p>
+          <p className="type-label-sm mt-0.5 uppercase text-outline">
+            {formatIsoDate(payment.arrival, "d MMM")} –{" "}
+            {formatIsoDate(payment.departure, "d MMM yyyy")} ·{" "}
+            {payment.nights} night{payment.nights === 1 ? "" : "s"}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "deposit",
+      header: "Deposit",
+      align: "right",
+      render: (payment) => (
+        <div>
+          <p className="type-body-sm text-on-surface">
+            {formatNpr(payment.deposit)}
+          </p>
+          <p className="type-label-sm uppercase text-outline">
+            of {formatNpr(payment.total)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "method",
+      header: "Method",
+      render: (payment) => (
+        <div>
+          <p className="type-body-sm capitalize text-on-surface">
+            {payment.method}
+          </p>
+          <p className="type-label-sm uppercase text-outline">
+            {payment.paymentDetail}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "paidAt",
+      header: "Paid",
+      render: (payment) => (
+        <span className="type-body-sm whitespace-nowrap text-on-surface-variant">
+          {formatIsoDate(payment.paidAt, "d MMM yyyy")}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-5">
       <AdminTabs
-        tabs={tabs.map((tab) => ({ ...tab, count: counts[tab.id] }))}
-        value={activeTab}
-        onChange={(id) => setActiveTab(id as TabId)}
-        ariaLabel="Filter bookings by status"
+        variant="pill"
+        tabs={[
+          { id: "bookings", label: "Bookings", count: bookingsTotal },
+          { id: "enquiries", label: "Event enquiries", count: enquiries.length },
+          { id: "payments", label: "Payments", count: payments.length },
+        ]}
+        value={section}
+        onChange={handleSectionChange}
+        ariaLabel="Bookings workspace sections"
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-1 flex-wrap items-end gap-3">
-          <AdminSearchField
-            value={query}
-            onChange={setQuery}
-            placeholder="Search guest, reference or item…"
-            className="w-full sm:w-72"
+      {section === "bookings" ? (
+        <div className="space-y-5">
+          <AdminTabs
+            tabs={tabs.map((tab) => ({ ...tab, count: counts[tab.id] }))}
+            value={activeTab}
+            onChange={(id) => setActiveTab(id as TabId)}
+            ariaLabel="Filter bookings by status"
           />
-          <SelectField
-            aria-label="Filter by booking type"
-            value={typeFilter}
-            onChange={(event) =>
-              setTypeFilter(event.target.value as TypeFilter)
-            }
-            className="w-full sm:w-44"
-          >
-            <option value="all">All types</option>
-            <option value="stay">Stay</option>
-            <option value="package">Package</option>
-            <option value="event">Event</option>
-          </SelectField>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            iconLeft={<AdminIcon name="download" className="h-3.5 w-3.5" />}
-            onClick={() => toast.info("Export is not connected yet.")}
-          >
-            Export
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-            onClick={() => setNewOpen(true)}
-          >
-            New booking
-          </Button>
-        </div>
-      </div>
 
-      <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-        <AdminDataTable
-          columns={columns}
-          rows={filtered}
-          getRowKey={(booking) => booking.id}
-          emptyTitle="No bookings match your filters"
-          emptyDescription="Try a different status, booking type or search term."
-          emptyIcon="calendar"
-          emptyAction={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setActiveTab("all");
-                setTypeFilter("all");
-                setQuery("");
-              }}
-            >
-              Clear filters
-            </Button>
-          }
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="type-body-sm text-on-surface-variant">
-          Showing {filtered.length} of {bookings.length} bookings
-        </p>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" disabled>
-            Previous
-          </Button>
-          <Button variant="outline" size="sm" disabled>
-            Next
-          </Button>
-        </div>
-      </div>
-
-      <Modal
-        open={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        title={selected ? `Booking ${selected.reference}` : "Booking"}
-        description={
-          selected
-            ? `Created ${formatIsoDate(selected.createdAt, "d MMM yyyy")}`
-            : undefined
-        }
-        width="md"
-        footer={
-          selected ? (
-            <>
-              <Button
-                variant="ghost"
-                size="md"
-                onClick={() => setSelected(null)}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-1 flex-wrap items-end gap-3">
+              <AdminSearchField
+                value={query}
+                onChange={setQuery}
+                placeholder="Search guest, reference or item…"
+                className="w-full sm:w-72"
+              />
+              <SelectField
+                aria-label="Filter by booking type"
+                value={typeFilter}
+                onChange={(event) =>
+                  setTypeFilter(event.target.value as TypeFilter)
+                }
+                className="w-full sm:w-44"
               >
-                Close
+                <option value="all">All types</option>
+                <option value="stay">Stay</option>
+                <option value="package">Package</option>
+                <option value="event">Event</option>
+                <option value="general">General</option>
+              </SelectField>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                iconLeft={<AdminIcon name="download" className="h-3.5 w-3.5" />}
+                onClick={exportBookings}
+              >
+                Export
               </Button>
-              {selected.status === "pending" ? (
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => updateBookingStatus(selected.id, "confirmed")}
-                >
-                  Confirm booking
-                </Button>
-              ) : null}
-              {selected.status === "confirmed" ? (
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => updateBookingStatus(selected.id, "completed")}
-                >
-                  Mark completed
-                </Button>
-              ) : null}
-              {selected.status !== "cancelled" &&
-              selected.status !== "completed" ? (
+              <Button
+                variant="primary"
+                size="sm"
+                iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+                onClick={openNewBooking}
+              >
+                New booking
+              </Button>
+            </div>
+          </div>
+
+          <div
+            id={`panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`tab-${activeTab}`}
+          >
+            {loadingBookings ? (
+              <div className="flex items-center justify-center gap-2 rounded-xs border border-outline-variant/60 bg-surface-lowest px-6 py-16 text-on-surface-variant">
+                <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+                <span className="type-body-sm">Loading bookings…</span>
+              </div>
+            ) : bookingsError ? (
+              <div className="rounded-xs border border-outline-variant/60 bg-surface-lowest">
+                <AdminEmptyState
+                  icon="calendar"
+                  title="Could not load bookings"
+                  description={bookingsError}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={retryBookings}
+                    >
+                      Try again
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <AdminDataTable
+                columns={columns}
+                rows={filtered}
+                getRowKey={(booking) => booking.id}
+                emptyTitle="No bookings match your filters"
+                emptyDescription="Try a different status, booking type or search term."
+                emptyIcon="calendar"
+                emptyAction={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setActiveTab("all");
+                      setTypeFilter("all");
+                      setQuery("");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            )}
+          </div>
+
+          <p className="type-body-sm text-on-surface-variant">
+            Showing {filtered.length} of {bookingsTotal || bookings.length}{" "}
+            bookings
+          </p>
+
+          <Modal
+            open={Boolean(selected)}
+            onClose={() => setSelected(null)}
+            title={selected ? `Booking ${selected.reference}` : "Booking"}
+            description={
+              selected
+                ? `Created ${formatIsoDate(selected.createdAt, "d MMM yyyy")}`
+                : undefined
+            }
+            width="md"
+            footer={
+              selected ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    onClick={() => setSelected(null)}
+                  >
+                    Close
+                  </Button>
+                  {selected.status === "pending" ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={updatingId === selected.id}
+                      onClick={() =>
+                        void updateBookingStatus(selected.id, "confirmed")
+                      }
+                    >
+                      Confirm booking
+                    </Button>
+                  ) : null}
+                  {selected.status === "confirmed" ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={updatingId === selected.id}
+                      onClick={() =>
+                        void updateBookingStatus(selected.id, "completed")
+                      }
+                    >
+                      Mark completed
+                    </Button>
+                  ) : null}
+                  {selected.status !== "cancelled" &&
+                  selected.status !== "completed" ? (
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={updatingId === selected.id}
+                      onClick={() =>
+                        void updateBookingStatus(selected.id, "cancelled")
+                      }
+                    >
+                      Cancel booking
+                    </Button>
+                  ) : null}
+                </>
+              ) : null
+            }
+          >
+            {selected ? (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <AdminAvatar name={selected.guestName} size="lg" />
+                    <div>
+                      <p className="type-title-md text-on-surface">
+                        {selected.guestName}
+                      </p>
+                      <p className="type-body-sm text-on-surface-variant">
+                        {selected.guestEmail}
+                      </p>
+                    </div>
+                  </div>
+                  <AdminStatusBadge status={selected.status} />
+                </div>
+
+                <dl className="grid gap-4 rounded-xs border border-outline-variant/60 bg-surface-low p-4 sm:grid-cols-2">
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Booking
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {selected.item}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Type
+                    </dt>
+                    <dd className="type-body-sm mt-1 capitalize text-on-surface">
+                      {selected.type}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Dates
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {formatIsoDate(selected.checkIn)} –{" "}
+                      {formatIsoDate(selected.checkOut)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Guests
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {selected.guests}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Amount
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {selected.amount > 0
+                        ? formatNpr(selected.amount)
+                        : "To quote"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Phone
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {selected.guestPhone || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Deposit
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {selected.deposit ? formatNpr(selected.deposit) : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-label-sm uppercase text-on-surface-variant">
+                      Paid
+                    </dt>
+                    <dd className="type-body-sm mt-1 text-on-surface">
+                      {selected.amountPaid
+                        ? formatNpr(selected.amountPaid)
+                        : "—"}
+                    </dd>
+                  </div>
+                </dl>
+
+                {selected.notes ? (
+                  <div>
+                    <p className="type-label-sm uppercase text-on-surface-variant">
+                      Notes
+                    </p>
+                    <p className="type-body-sm mt-1.5 text-on-surface">
+                      {selected.notes}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </Modal>
+
+          <Modal
+            open={newOpen}
+            onClose={() => {
+              if (!creating) setNewOpen(false);
+            }}
+            title="New booking"
+            description="Create a booking or enquiry record for a guest."
+            width="lg"
+            footer={
+              <>
                 <Button
                   variant="outline"
                   size="md"
-                  onClick={() => updateBookingStatus(selected.id, "cancelled")}
+                  disabled={creating}
+                  onClick={() => setNewOpen(false)}
                 >
-                  Cancel booking
+                  Cancel
                 </Button>
-              ) : null}
-            </>
-          ) : null
-        }
-      >
-        {selected ? (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <AdminAvatar name={selected.guestName} size="lg" />
-                <div>
-                  <p className="type-title-md text-on-surface">
-                    {selected.guestName}
-                  </p>
-                  <p className="type-body-sm text-on-surface-variant">
-                    {selected.guestEmail}
-                  </p>
-                </div>
+                <Button
+                  type="submit"
+                  form="new-booking-form"
+                  variant="primary"
+                  size="md"
+                  disabled={creating}
+                >
+                  {creating ? "Creating…" : "Create booking"}
+                </Button>
+              </>
+            }
+          >
+            <form
+              id="new-booking-form"
+              onSubmit={handleCreate}
+              className="space-y-4"
+              noValidate
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <InputField
+                  label="Guest name"
+                  name="guestName"
+                  placeholder="Full name"
+                  value={form.guestName}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      guestName: event.target.value,
+                    }))
+                  }
+                  required
+                />
+                <InputField
+                  label="Email"
+                  name="guestEmail"
+                  type="email"
+                  placeholder="guest@example.com"
+                  value={form.guestEmail}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      guestEmail: event.target.value,
+                    }))
+                  }
+                  required
+                />
+                <InputField
+                  label="Phone"
+                  name="guestPhone"
+                  placeholder="+977 …"
+                  value={form.guestPhone}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      guestPhone: event.target.value,
+                    }))
+                  }
+                />
+                <SelectField
+                  label="Booking type"
+                  name="type"
+                  value={form.type}
+                  onChange={(event) => {
+                    const type = event.target.value as Booking["type"];
+                    const nextItem =
+                      type === "stay"
+                        ? villaOptions[0]?.name ?? ""
+                        : type === "package"
+                          ? packageOptions[0]?.name ?? ""
+                          : type === "event"
+                            ? eventOptions[0]?.name ?? ""
+                            : "General enquiry";
+                    setForm((current) => ({ ...current, type, item: nextItem }));
+                  }}
+                >
+                  <option value="stay">Stay</option>
+                  <option value="package">Package</option>
+                  <option value="event">Event</option>
+                  <option value="general">General enquiry</option>
+                </SelectField>
+                {form.type === "general" ? (
+                  <InputField
+                    label="Enquiry item"
+                    name="item"
+                    value={form.item}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        item: event.target.value,
+                      }))
+                    }
+                    className="sm:col-span-2"
+                    required
+                  />
+                ) : (
+                  <SelectField
+                    label="Villa, package or event"
+                    name="item"
+                    value={form.item}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        item: event.target.value,
+                      }))
+                    }
+                    className="sm:col-span-2"
+                  >
+                    {itemOptions.length === 0 ? (
+                      <option value="">No options available</option>
+                    ) : null}
+                    {itemOptions.map((option) => (
+                      <option key={option.id} value={option.name}>
+                        {option.name}
+                      </option>
+                    ))}
+                  </SelectField>
+                )}
+                <InputField
+                  label="Check-in"
+                  name="checkIn"
+                  type="date"
+                  value={form.checkIn}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      checkIn: event.target.value,
+                    }))
+                  }
+                  required
+                />
+                <InputField
+                  label="Check-out"
+                  name="checkOut"
+                  type="date"
+                  value={form.checkOut}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      checkOut: event.target.value,
+                    }))
+                  }
+                  required
+                />
+                <InputField
+                  label="Guests"
+                  name="guests"
+                  type="number"
+                  min={1}
+                  value={form.guests}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      guests: Number(event.target.value) || 1,
+                    }))
+                  }
+                />
+                <InputField
+                  label="Amount (NPR, optional)"
+                  name="amount"
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={form.amount}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      amount: Number(event.target.value) || 0,
+                    }))
+                  }
+                />
+                <TextareaField
+                  label="Notes"
+                  name="notes"
+                  placeholder="Special requests, arrival time, dietary notes…"
+                  value={form.notes}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      notes: event.target.value,
+                    }))
+                  }
+                  className="sm:col-span-2"
+                />
               </div>
-              <AdminStatusBadge status={selected.status} />
-            </div>
+            </form>
+          </Modal>
+        </div>
+      ) : null}
 
-            <dl className="grid gap-4 rounded-xs border border-outline-variant/60 bg-surface-low p-4 sm:grid-cols-2">
-              <div>
-                <dt className="type-label-sm uppercase text-on-surface-variant">
-                  Booking
-                </dt>
-                <dd className="type-body-sm mt-1 text-on-surface">
-                  {selected.item}
-                </dd>
-              </div>
-              <div>
-                <dt className="type-label-sm uppercase text-on-surface-variant">
-                  Type
-                </dt>
-                <dd className="type-body-sm mt-1 capitalize text-on-surface">
-                  {selected.type}
-                </dd>
-              </div>
-              <div>
-                <dt className="type-label-sm uppercase text-on-surface-variant">
-                  Dates
-                </dt>
-                <dd className="type-body-sm mt-1 text-on-surface">
-                  {formatIsoDate(selected.checkIn)} –{" "}
-                  {formatIsoDate(selected.checkOut)}
-                </dd>
-              </div>
-              <div>
-                <dt className="type-label-sm uppercase text-on-surface-variant">
-                  Guests
-                </dt>
-                <dd className="type-body-sm mt-1 text-on-surface">
-                  {selected.guests}
-                </dd>
-              </div>
-              <div>
-                <dt className="type-label-sm uppercase text-on-surface-variant">
-                  Amount
-                </dt>
-                <dd className="type-body-sm mt-1 text-on-surface">
-                  {selected.amount > 0
-                    ? formatNpr(selected.amount)
-                    : "To quote"}
-                </dd>
-              </div>
-              <div>
-                <dt className="type-label-sm uppercase text-on-surface-variant">
-                  Phone
-                </dt>
-                <dd className="type-body-sm mt-1 text-on-surface">
-                  {selected.guestPhone}
-                </dd>
-              </div>
-            </dl>
-
-            {selected.notes ? (
-              <div>
-                <p className="type-label-sm uppercase text-on-surface-variant">
-                  Notes
-                </p>
-                <p className="type-body-sm mt-1.5 text-on-surface">
-                  {selected.notes}
-                </p>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </Modal>
-
-      <Modal
-        open={newOpen}
-        onClose={() => setNewOpen(false)}
-        title="New booking"
-        description="Create a booking draft. This is a UI preview — nothing is saved to the backend yet."
-        width="lg"
-        footer={
-          <>
+      {section === "enquiries" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="type-body-sm text-on-surface-variant">
+              Event enquiries submitted from the client site.
+            </p>
             <Button
               variant="outline"
-              size="md"
-              onClick={() => setNewOpen(false)}
+              size="sm"
+              iconLeft={<AdminIcon name="refresh" className="h-3.5 w-3.5" />}
+              onClick={() => void loadEnquiries()}
             >
-              Cancel
+              Refresh
             </Button>
-            <Button
-              type="submit"
-              form="new-booking-form"
-              variant="primary"
-              size="md"
-            >
-              Create booking
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="new-booking-form"
-          onSubmit={handleCreate}
-          className="space-y-4"
-          noValidate
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <InputField
-              label="Guest name"
-              name="guestName"
-              placeholder="Full name"
-              value={form.guestName}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  guestName: event.target.value,
-                }))
-              }
-              required
-            />
-            <InputField
-              label="Email"
-              name="guestEmail"
-              type="email"
-              placeholder="guest@example.com"
-              value={form.guestEmail}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  guestEmail: event.target.value,
-                }))
-              }
-              required
-            />
-            <InputField
-              label="Phone"
-              name="guestPhone"
-              placeholder="+977 …"
-              value={form.guestPhone}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  guestPhone: event.target.value,
-                }))
-              }
-            />
-            <SelectField
-              label="Booking type"
-              name="type"
-              value={form.type}
-              onChange={(event) => {
-                const type = event.target.value as Booking["type"];
-                const nextItem =
-                  type === "stay"
-                    ? villas[0]?.name ?? ""
-                    : type === "package"
-                      ? defaultPackages[0]?.name ?? ""
-                      : events[0]?.title ?? "";
-                setForm((current) => ({ ...current, type, item: nextItem }));
-              }}
-            >
-              <option value="stay">Stay</option>
-              <option value="package">Package</option>
-              <option value="event">Event</option>
-            </SelectField>
-            <SelectField
-              label="Villa, package or event"
-              name="item"
-              value={form.item}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  item: event.target.value,
-                }))
-              }
-              className="sm:col-span-2"
-            >
-              {itemOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </SelectField>
-            <InputField
-              label="Check-in"
-              name="checkIn"
-              type="date"
-              value={form.checkIn}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  checkIn: event.target.value,
-                }))
-              }
-              required
-            />
-            <InputField
-              label="Check-out"
-              name="checkOut"
-              type="date"
-              value={form.checkOut}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  checkOut: event.target.value,
-                }))
-              }
-              required
-            />
-            <InputField
-              label="Guests"
-              name="guests"
-              type="number"
-              min={1}
-              value={form.guests}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  guests: Number(event.target.value) || 1,
-                }))
-              }
-            />
-            <TextareaField
-              label="Notes"
-              name="notes"
-              placeholder="Special requests, arrival time, dietary notes…"
-              value={form.notes}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  notes: event.target.value,
-                }))
-              }
-              className="sm:col-span-2"
-            />
           </div>
-        </form>
-      </Modal>
+          {loadingEnquiries ? (
+            <div className="flex items-center justify-center gap-2 rounded-xs border border-outline-variant/60 bg-surface-lowest px-6 py-16 text-on-surface-variant">
+              <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+              <span className="type-body-sm">Loading event enquiries…</span>
+            </div>
+          ) : enquiriesError ? (
+            <div className="rounded-xs border border-outline-variant/60 bg-surface-lowest">
+              <AdminEmptyState
+                icon="inbox"
+                title="Could not load event enquiries"
+                description={enquiriesError}
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadEnquiries()}
+                  >
+                    Try again
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <AdminDataTable
+              columns={enquiryColumns}
+              rows={enquiries}
+              getRowKey={(enquiry) => enquiry.id}
+              emptyTitle="No event enquiries yet"
+              emptyDescription="Submissions from the events form will appear here."
+              emptyIcon="inbox"
+            />
+          )}
+        </div>
+      ) : null}
+
+      {section === "payments" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="type-body-sm text-on-surface-variant">
+              Advance payments recorded through the booking checkout.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              iconLeft={<AdminIcon name="refresh" className="h-3.5 w-3.5" />}
+              onClick={() => void loadPayments()}
+            >
+              Refresh
+            </Button>
+          </div>
+          {loadingPayments ? (
+            <div className="flex items-center justify-center gap-2 rounded-xs border border-outline-variant/60 bg-surface-lowest px-6 py-16 text-on-surface-variant">
+              <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+              <span className="type-body-sm">Loading payments…</span>
+            </div>
+          ) : paymentsError ? (
+            <div className="rounded-xs border border-outline-variant/60 bg-surface-lowest">
+              <AdminEmptyState
+                icon="wallet"
+                title="Could not load payments"
+                description={paymentsError}
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadPayments()}
+                  >
+                    Try again
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <AdminDataTable
+              columns={paymentColumns}
+              rows={payments}
+              getRowKey={(payment) => payment.id}
+              emptyTitle="No payments recorded yet"
+              emptyDescription="Guest advance payments will appear here."
+              emptyIcon="wallet"
+            />
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

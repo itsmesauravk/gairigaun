@@ -11,7 +11,8 @@ import {
   WhatsAppIcon,
 } from "@/components/ui/icons";
 import { useSiteActions } from "@/components/site/SiteActions";
-import { site, whatsappUrl } from "@/lib/content";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
+import { whatsappUrl } from "@/lib/site-config/url";
 
 function ActionIcon({ children }: { children: ReactNode }) {
   return (
@@ -23,6 +24,8 @@ function ActionIcon({ children }: { children: ReactNode }) {
 
 export function WhatsAppConcierge() {
   const { openBooking, openPayment } = useSiteActions();
+  const website = useWebsiteConfig();
+  const { contact } = website;
   const [open, setOpen] = useState(false);
   const actionTriggered = useRef(false);
 
@@ -32,15 +35,14 @@ export function WhatsAppConcierge() {
     action();
   }
 
-  const directMessage =
-    "Namaste Gairigaun! I'd like to plan a visit. Could you help me with availability, rates or directions?";
+  const directMessage = `Namaste ${website.shortName}! I'd like to plan a visit. Could you help me with availability, rates or directions?`;
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label="Chat with Gairigaun Eco Regency"
+          aria-label={`Chat with ${website.name}`}
           className="group fixed right-5 bottom-24 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-on-primary shadow-warm transition-all duration-150 ease-out hover:scale-105 hover:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:right-7 md:bottom-7"
         >
           <span
@@ -76,14 +78,14 @@ export function WhatsAppConcierge() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-serif text-[21px] leading-tight font-semibold">
-                Gairigaun Hosts
+                {website.shortName} Hosts
               </p>
               <p className="type-label-sm mt-1 flex items-center gap-2 text-on-primary/75">
                 <span
                   aria-hidden
                   className="h-2 w-2 rounded-full bg-secondary-container"
                 />
-                Here to help · {site.hours.split(" · ")[0]}, 7am–9pm
+                Here to help · {contact.hours}
               </p>
             </div>
           </div>
@@ -104,6 +106,7 @@ export function WhatsAppConcierge() {
                       title: "Plan your stay",
                       type: "stay",
                       interest: "stay",
+                      intent: "booking",
                     }),
                   )
                 }
@@ -182,7 +185,7 @@ export function WhatsAppConcierge() {
             </div>
 
             <a
-              href={whatsappUrl(directMessage)}
+              href={whatsappUrl(website, directMessage)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setOpen(false)}
@@ -195,10 +198,10 @@ export function WhatsAppConcierge() {
             <p className="type-body-sm mt-3 text-center text-on-surface-variant">
               Or call us on{" "}
               <a
-                href={site.phoneHref}
+                href={contact.phoneHref}
                 className="font-bold text-primary transition-colors duration-150 hover:text-primary-container"
               >
-                {site.phone}
+                {contact.phone}
               </a>
             </p>
           </div>

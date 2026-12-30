@@ -101,9 +101,11 @@ export class CreateGalleryItemDto {
   @MaxLength(300)
   caption!: string;
 
-  @ApiProperty({ enum: ['stay', 'nature', 'events', 'video'] })
-  @IsIn(['stay', 'nature', 'events', 'video'])
-  category!: 'stay' | 'nature' | 'events' | 'video';
+  @ApiProperty({ example: 'stay' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  category!: string;
 
   @ApiPropertyOptional({ enum: ['wide', 'tall'] })
   @IsOptional()
@@ -134,6 +136,22 @@ export class CreateGalleryItemDto {
 }
 
 export class UpdateGalleryItemDto extends PartialType(CreateGalleryItemDto) {}
+
+export class CreateGalleryCategoryDto {
+  @ApiProperty({ example: 'Dining' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  name!: string;
+}
+
+export class UpdateGalleryCategoryDto {
+  @ApiProperty({ example: 'Dining' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  name!: string;
+}
 
 export class CreateJournalPostDto {
   @ApiPropertyOptional()

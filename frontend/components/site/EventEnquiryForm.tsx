@@ -15,7 +15,10 @@ import {
   SendIcon,
   WhatsAppIcon,
 } from "@/components/ui/icons";
-import { eventTypes, whatsappUrl } from "@/lib/content";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
+import { eventTypes } from "@/lib/content";
+import { interpolateCopy } from "@/lib/site-config/copy";
+import { whatsappUrl } from "@/lib/site-config/url";
 import {
   eventEnquirySchema,
   type EventEnquiryValues,
@@ -33,6 +36,8 @@ export function EventEnquiryForm({
 }: {
   prefill: EventEnquiryPrefill | null;
 }) {
+  const website = useWebsiteConfig();
+  const copy = website.sections.events;
   const formId = useId();
   const [success, setSuccess] = useState<{
     reference: string;
@@ -77,28 +82,32 @@ export function EventEnquiryForm({
         reference?: string;
       };
       if (!response.ok) {
-        throw new Error(
-          result.error ?? "Something went wrong. Please try again.",
-        );
+        throw new Error(result.error ?? copy.errorFallback);
       }
       setSuccess({ reference: result.reference ?? "", values });
-      toast.success("Event enquiry sent", {
+      toast.success(copy.toastSuccessTitle, {
         description: result.reference
-          ? `Your reference is ${result.reference}. Our events team will reply within a day.`
-          : "Our events team will reply within one working day.",
+          ? interpolateCopy(copy.toastSuccessReference, {
+              reference: result.reference,
+            })
+          : copy.toastSuccessDescription,
       });
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Something went wrong. Please try again.";
+      const message = error instanceof Error ? error.message : copy.errorFallback;
       setError("root", { message });
-      toast.error("Event enquiry not sent", { description: message });
+      toast.error(copy.toastErrorTitle, { description: message });
     }
   }
 
   if (success) {
-    const waMessage = `Namaste Gairigaun! I've sent an event enquiry (${success.reference}) for ${success.values.eventType} on ${success.values.date} for ${success.values.guests} guests. My name is ${success.values.name}.`;
+    const waMessage = interpolateCopy(copy.whatsappMessage, {
+      site: website.shortName,
+      reference: success.reference,
+      eventType: success.values.eventType,
+      date: success.values.date,
+      guests: success.values.guests,
+      name: success.values.name,
+    });
     return (
       <div
         id="event-enquiry"
@@ -113,35 +122,44 @@ export function EventEnquiryForm({
           </span>
           <div>
             <h3 className="type-headline-sm text-on-surface">
-              Event enquiry received
+              {copy.successTitle}
             </h3>
             <p className="type-body-md mt-2 max-w-md text-on-surface-variant">
-              Thank you, {success.values.name}. Our events team will write to
-              you within one working day with ideas and availability for your{" "}
-              {success.values.eventType.toLowerCase()}.
+              {interpolateCopy(copy.successDescription, {
+                name: success.values.name,
+                eventType: success.values.eventType.toLowerCase(),
+              })}
             </p>
           </div>
           <dl className="w-full space-y-2 rounded-xs border border-outline-variant/60 bg-surface-low p-4">
             <div className="flex items-center justify-between gap-4">
-              <dt className="type-body-sm text-on-surface-variant">Reference</dt>
+              <dt className="type-body-sm text-on-surface-variant">
+                {copy.referenceLabel}
+              </dt>
               <dd className="type-label-md text-on-surface tabular-nums">
                 {success.reference || "—"}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <dt className="type-body-sm text-on-surface-variant">Event</dt>
+              <dt className="type-body-sm text-on-surface-variant">
+                {copy.eventLabel}
+              </dt>
               <dd className="type-label-md text-right text-on-surface">
                 {success.values.eventType}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <dt className="type-body-sm text-on-surface-variant">Date</dt>
+              <dt className="type-body-sm text-on-surface-variant">
+                {copy.dateLabel}
+              </dt>
               <dd className="type-label-md text-on-surface tabular-nums">
                 {success.values.date}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <dt className="type-body-sm text-on-surface-variant">Guests</dt>
+              <dt className="type-body-sm text-on-surface-variant">
+                {copy.guestsSummaryLabel}
+              </dt>
               <dd className="type-label-md text-on-surface">
                 {success.values.guests}
               </dd>
@@ -149,14 +167,14 @@ export function EventEnquiryForm({
           </dl>
           <div className="flex flex-wrap gap-3">
             <Button
-              href={whatsappUrl(waMessage)}
+              href={whatsappUrl(website, waMessage)}
               target="_blank"
               rel="noopener noreferrer"
               variant="primary"
               size="md"
               iconLeft={<WhatsAppIcon className="h-4 w-4" />}
             >
-              Continue on WhatsApp
+              {copy.continueWhatsAppLabel}
             </Button>
             <Button
               type="button"
@@ -176,7 +194,7 @@ export function EventEnquiryForm({
                 });
               }}
             >
-              Plan another event
+              {copy.planAnotherLabel}
             </Button>
           </div>
         </div>
@@ -189,19 +207,20 @@ export function EventEnquiryForm({
       id="event-enquiry"
       className="scroll-mt-28 rounded-xs border border-outline-variant/60 bg-surface-lowest p-6 shadow-soft md:p-8"
     >
-      <p className="type-label-md uppercase text-secondary">Event enquiry</p>
+      <p className="type-label-md uppercase text-secondary">
+        {copy.enquiryEyebrow}
+      </p>
       <h3 className="type-headline-sm mt-2 text-on-surface">
-        Let&apos;s plan your gathering
+        {copy.enquiryTitle}
       </h3>
       <p className="type-body-sm mt-2 text-on-surface-variant">
-        Tell us a little about your event and our team will reply with ideas,
-        menus and availability.
+        {copy.enquiryDescription}
       </p>
 
       <form
         id={formId}
         onSubmit={handleSubmit(onSubmit, () =>
-          toast.error("Please check the highlighted fields."),
+          toast.error(copy.formValidationError),
         )}
         className="mt-6 space-y-5"
         noValidate
@@ -209,7 +228,7 @@ export function EventEnquiryForm({
         <div className="grid gap-5 sm:grid-cols-2">
           <SelectField
             id="event-type"
-            label="Event type"
+            label={copy.eventTypeLabel}
             error={errors.eventType?.message}
             {...register("eventType")}
           >
@@ -222,7 +241,7 @@ export function EventEnquiryForm({
           <InputField
             id="event-date"
             type="date"
-            label="Preferred date"
+            label={copy.preferredDateLabel}
             error={errors.date?.message}
             {...register("date")}
           />
@@ -231,22 +250,22 @@ export function EventEnquiryForm({
             type="number"
             min={1}
             max={1000}
-            label="Estimated guests"
-            placeholder="20"
+            label={copy.guestsLabel}
+            placeholder={copy.guestsPlaceholder}
             error={errors.guests?.message}
             {...register("guests", { valueAsNumber: true })}
           />
           <InputField
             id="event-organisation"
-            label="Organisation"
-            placeholder="Company, school or group (optional)"
+            label={copy.organisationLabel}
+            placeholder={copy.organisationPlaceholder}
             error={errors.organisation?.message}
             {...register("organisation")}
           />
           <InputField
             id="event-name"
-            label="Your name"
-            placeholder="Ananya Sharma"
+            label={copy.nameLabel}
+            placeholder={copy.namePlaceholder}
             autoComplete="name"
             error={errors.name?.message}
             {...register("name")}
@@ -254,8 +273,8 @@ export function EventEnquiryForm({
           <InputField
             id="event-phone"
             type="tel"
-            label="Phone / WhatsApp"
-            placeholder="+977 98XXXXXXXX"
+            label={copy.phoneLabel}
+            placeholder={copy.phonePlaceholder}
             autoComplete="tel"
             icon={<PhoneIcon className="h-4 w-4" />}
             error={errors.phone?.message}
@@ -264,8 +283,8 @@ export function EventEnquiryForm({
           <InputField
             id="event-email"
             type="email"
-            label="Email"
-            placeholder="you@example.com"
+            label={copy.emailLabel}
+            placeholder={copy.emailPlaceholder}
             autoComplete="email"
             icon={<MailIcon className="h-4 w-4" />}
             error={errors.email?.message}
@@ -274,9 +293,9 @@ export function EventEnquiryForm({
           />
           <TextareaField
             id="event-notes"
-            label="Notes"
+            label={copy.notesLabel}
             rows={3}
-            placeholder="Theme, menu preferences, accommodation needs, timings…"
+            placeholder={copy.notesPlaceholder}
             error={errors.notes?.message}
             className="sm:col-span-2"
             {...register("notes")}
@@ -300,7 +319,7 @@ export function EventEnquiryForm({
           iconRight={<SendIcon className="h-4 w-4" />}
           className="w-full sm:w-auto"
         >
-          {isSubmitting ? "Sending…" : "Send event enquiry"}
+          {isSubmitting ? copy.submittingLabel : copy.submitLabel}
         </Button>
       </form>
     </div>

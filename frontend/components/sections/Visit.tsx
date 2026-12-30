@@ -10,7 +10,8 @@ import {
   PhoneIcon,
   WhatsAppIcon,
 } from "@/components/ui/icons";
-import { site, whatsappUrl } from "@/lib/content";
+import type { WebsiteConfig } from "@/lib/site-config/types";
+import { whatsappUrl } from "@/lib/site-config/url";
 
 const arrivalNotes = [
   {
@@ -30,7 +31,9 @@ const arrivalNotes = [
   },
 ];
 
-export function Visit() {
+export function Visit({ website }: { website: WebsiteConfig }) {
+  const { contact, location } = website;
+
   return (
     <Section tone="surface" id="visit">
       <div className="grid items-start gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
@@ -38,7 +41,7 @@ export function Visit() {
           <SectionHeading
             eyebrow="Visit"
             title="Find your way up the hill."
-            description="Tucked into Chandragiri Municipality, Gairigaun is close enough for a spontaneous escape and far enough to feel a world away."
+            description={`Tucked into ${website.locality}, ${website.shortName} is close enough for a spontaneous escape and far enough to feel a world away.`}
           />
 
           <dl className="mt-9 grid gap-5 sm:grid-cols-2">
@@ -48,11 +51,11 @@ export function Visit() {
                 Address
               </dt>
               <dd className="type-body-md mt-2 text-on-surface">
-                {site.address}
+                {contact.address}
               </dd>
               <dd className="type-body-sm mt-1 text-on-surface-variant">
-                {site.coordinates.lat.toFixed(6)}° N,{" "}
-                {site.coordinates.lng.toFixed(6)}° E
+                {location.coordinates.lat.toFixed(6)}° N,{" "}
+                {location.coordinates.lng.toFixed(6)}° E
               </dd>
             </div>
 
@@ -61,7 +64,7 @@ export function Visit() {
                 <ClockIcon className="h-4 w-4" />
                 Host hours
               </dt>
-              <dd className="type-body-md mt-2 text-on-surface">{site.hours}</dd>
+              <dd className="type-body-md mt-2 text-on-surface">{contact.hours}</dd>
               <dd className="type-body-sm mt-1 text-on-surface-variant">
                 Tea, check-ins and questions welcome.
               </dd>
@@ -74,10 +77,10 @@ export function Visit() {
               </dt>
               <dd className="mt-2">
                 <a
-                  href={site.phoneHref}
+                  href={contact.phoneHref}
                   className="type-title-md text-on-surface transition-colors duration-150 hover:text-primary"
                 >
-                  {site.phone}
+                  {contact.phone}
                 </a>
               </dd>
               <dd className="type-body-sm mt-1 text-on-surface-variant">
@@ -92,10 +95,10 @@ export function Visit() {
               </dt>
               <dd className="mt-2">
                 <a
-                  href={`mailto:${site.email}`}
+                  href={`mailto:${contact.email}`}
                   className="type-title-md break-all text-on-surface transition-colors duration-150 hover:text-primary"
                 >
-                  {site.email}
+                  {contact.email}
                 </a>
               </dd>
               <dd className="type-body-sm mt-1 text-on-surface-variant">
@@ -123,7 +126,7 @@ export function Visit() {
 
           <div className="mt-9 flex flex-wrap gap-3">
             <Button
-              href={site.directionsUrl}
+              href={location.directionsUrl}
               target="_blank"
               rel="noopener noreferrer"
               variant="primary"
@@ -134,7 +137,8 @@ export function Visit() {
             </Button>
             <Button
               href={whatsappUrl(
-                "Namaste Gairigaun! I'd like directions and a little help planning my visit.",
+                website,
+                `Namaste ${website.shortName}! I'd like directions and a little help planning my visit.`,
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -154,8 +158,8 @@ export function Visit() {
           />
           <div className="relative overflow-hidden rounded-xs border border-outline-variant/60 bg-surface-container shadow-warm">
             <iframe
-              title="Google Map showing Gairigaun Eco Regency in Chandragiri, Kathmandu"
-              src={site.mapEmbedUrl}
+              title={`Google Map showing ${website.name} in ${website.locality}`}
+              src={location.mapEmbedUrl}
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
               allowFullScreen
@@ -168,15 +172,15 @@ export function Visit() {
                 </span>
                 <div>
                   <p className="type-title-md text-on-surface">
-                    Gairigaun Eco Regency
+                    {website.name}
                   </p>
                   <p className="type-body-sm text-on-surface-variant">
-                    Chandragiri Municipality, Ward 1, Kathmandu
+                    {contact.address}
                   </p>
                 </div>
               </div>
               <a
-                href={site.directionsUrl}
+                href={location.directionsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="type-label-md inline-flex items-center gap-1.5 uppercase text-primary transition-colors duration-150 hover:text-primary-container"

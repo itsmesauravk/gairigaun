@@ -12,18 +12,18 @@ export const requireAdminUser = cache(async (): Promise<AuthUser> => {
   const requestHeaders = await headers();
   const raw = requestHeaders.get(ADMIN_USER_HEADER);
   if (!raw) {
-    redirect("/admin/login");
+    redirect("/api/auth/logout?reason=expired");
   }
 
   let user: AuthUser;
   try {
     user = JSON.parse(decodeURIComponent(raw)) as AuthUser;
   } catch {
-    redirect("/admin/login");
+    redirect("/api/auth/logout?reason=expired");
   }
 
   if (!user?.id || !Array.isArray(user.roles) || !isAdminUser(user)) {
-    redirect("/admin/login");
+    redirect("/api/auth/logout?reason=forbidden");
   }
 
   return user;

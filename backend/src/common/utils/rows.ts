@@ -155,12 +155,30 @@ export function mapSiteEvent(row: EventRow) {
   };
 }
 
+export interface GalleryCategoryRow extends QueryResultRow {
+  id: string;
+  name: string;
+  sort_order: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export function mapGalleryCategory(row: GalleryCategoryRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    sortOrder: row.sort_order,
+    createdAt: toIsoTimestamp(row.created_at),
+    updatedAt: toIsoTimestamp(row.updated_at),
+  };
+}
+
 export interface GalleryRow extends QueryResultRow {
   id: string;
   src: string;
   alt: string;
   caption: string;
-  category: 'stay' | 'nature' | 'events' | 'video';
+  category: string;
   span: 'wide' | 'tall' | null;
   video_src: string | null;
   poster: string | null;

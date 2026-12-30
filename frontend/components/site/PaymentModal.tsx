@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/icons";
 import { depositAmount, findVilla, stayNights } from "@/lib/booking";
 import { formatNpr } from "@/lib/format";
-import { villas } from "@/lib/content";
+import { villas as fallbackVillas, type Villa } from "@/lib/content";
 import {
   paymentFormSchema,
   type PaymentFormValues,
@@ -85,10 +85,12 @@ export function PaymentModal({
   open,
   onClose,
   initial,
+  villas = fallbackVillas,
 }: {
   open: boolean;
   onClose: () => void;
   initial?: PaymentInitial;
+  villas?: Villa[];
 }) {
   const formId = useId();
   const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
@@ -97,7 +99,7 @@ export function PaymentModal({
     name: initial?.name ?? "",
     email: initial?.email ?? "",
     phone: initial?.phone ?? "",
-    villaId: initial?.villaId ?? villas[0].id,
+    villaId: initial?.villaId ?? villas[0]?.id ?? "",
     arrival:
       initial?.arrival ?? format(addDays(new Date(), 7), "yyyy-MM-dd"),
     departure:
@@ -129,7 +131,7 @@ export function PaymentModal({
   const departure = watch("departure");
   const guests = watch("guests") || 1;
   const method = watch("method");
-  const selectedVilla = findVilla(villaId);
+  const selectedVilla = findVilla(villaId, villas);
   const nights = stayNights(arrival, departure);
   const total = selectedVilla ? nights * selectedVilla.rate : 0;
   const deposit = depositAmount(total);
@@ -318,11 +320,15 @@ export function PaymentModal({
                 error={errors.villaId?.message}
                 {...register("villaId")}
               >
-                {villas.map((villa) => (
-                  <option key={villa.id} value={villa.id}>
-                    {villa.name} · {formatNpr(villa.rate)} / night
-                  </option>
-                ))}
+                {villas.length === 0 ? (
+                  <option value="">No villas available</option>
+                ) : (
+                  villas.map((villa) => (
+                    <option key={villa.id} value={villa.id}>
+                      {villa.name} · {formatNpr(villa.rate)} / night
+                    </option>
+                  ))
+                )}
               </SelectField>
               <SelectField
                 id="payment-guests"

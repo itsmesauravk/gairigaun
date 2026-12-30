@@ -16,7 +16,7 @@ export default function AdminContentPage() {
       <AdminPageHeader
         eyebrow="Manage"
         title="Content"
-        description="Control which sections appear on the client site and review gallery, journal and guest stories."
+        description="Control which sections appear on the client site and manage events, gallery, journal, reviews and newsletter subscribers."
         actions={
           <Link
             href="/"

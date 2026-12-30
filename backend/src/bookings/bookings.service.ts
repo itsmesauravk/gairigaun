@@ -97,6 +97,20 @@ export class BookingsService {
             `${villa.name} comfortably hosts up to ${villa.sleeps} guests.`,
           );
         }
+        const overlap = await this.db.query(
+          `SELECT 1 FROM bookings
+           WHERE status IN ('pending', 'confirmed')
+             AND check_in < $2::date
+             AND check_out > $1::date
+             AND (villa_id = $3 OR (villa_id IS NULL AND lower(item) = lower($4)))
+           LIMIT 1`,
+          [dto.arrival, dto.departure, villa.id, villa.name],
+        );
+        if (overlap.rowCount) {
+          throw new BadRequestException(
+            `${villa.name} is already held for some of those dates. Please choose different dates or another villa.`,
+          );
+        }
       }
     }
 
@@ -204,8 +218,8 @@ export class BookingsService {
   }
 
   async createAdmin(dto: CreateAdminBookingDto) {
-    if (stayNights(dto.checkIn, dto.checkOut) < 1) {
-      throw new BadRequestException('Check-out must be after check-in.');
+    if (dto.checkOut < dto.checkIn) {
+      throw new BadRequestException('Check-out must be on or after check-in.');
     }
     const reference = createReference('GR');
     try {
@@ -246,15 +260,10 @@ export class BookingsService {
 
   async update(id: string, dto: UpdateBookingDto) {
     const existing = await this.get(id);
-    if (dto.checkIn && dto.checkOut) {
-      if (stayNights(dto.checkIn, dto.checkOut) < 1) {
-        throw new BadRequestException('Check-out must be after check-in.');
-      }
-    }
     const checkIn = dto.checkIn ?? existing.checkIn!;
     const checkOut = dto.checkOut ?? existing.checkOut!;
-    if (stayNights(checkIn, checkOut) < 1) {
-      throw new BadRequestException('Check-out must be after check-in.');
+    if (checkOut < checkIn) {
+      throw new BadRequestException('Check-out must be on or after check-in.');
     }
 
     const result = await this.db.query<BookingRow>(

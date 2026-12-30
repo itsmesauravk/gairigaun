@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
+import { redirectToAdminLogout } from "@/lib/admin/api";
 import { cn } from "@/lib/cn";
 import { AdminIcon } from "./AdminIcon";
 
@@ -72,6 +73,11 @@ export function AdminImageUpload({
         url?: unknown;
         message?: unknown;
       } | null;
+
+      if (response.status === 401) {
+        redirectToAdminLogout();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
       if (!response.ok) {
         const message =

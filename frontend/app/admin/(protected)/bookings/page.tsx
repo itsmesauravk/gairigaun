@@ -14,7 +14,7 @@ export default function AdminBookingsPage() {
       <AdminPageHeader
         eyebrow="Workspace"
         title="Bookings"
-        description="Review stay, package and event enquiries. Sample data is shown until the bookings API is connected."
+        description="Review stay, package and event bookings, event enquiries and recorded payments."
       />
       <AdminBookingsView />
     </div>

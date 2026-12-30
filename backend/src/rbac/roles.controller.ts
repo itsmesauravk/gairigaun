@@ -20,6 +20,7 @@ import { RbacService } from './rbac.service';
 @ApiBearerAuth()
 @Controller('roles')
 @UseGuards(AuthGuard, RolesGuard)
+@Roles('super_admin', 'admin')
 export class RolesController {
   constructor(private readonly rbac: RbacService) {}
 

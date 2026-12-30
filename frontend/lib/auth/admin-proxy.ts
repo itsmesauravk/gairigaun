@@ -8,57 +8,78 @@ const BACKEND_API_URL = (
 ).replace(/\/+$/, "");
 
 /**
+ * Rotates a refresh token and verifies the resulting session still belongs to
+ * an admin user. Returns null when the session cannot be renewed.
+ */
+export async function refreshAdminSession(
+  refreshToken: string | undefined,
+): Promise<AuthSession | null> {
+  if (!refreshToken) return null;
+  const refreshResult = await refreshWithBackend(refreshToken);
+  if (!refreshResult.ok || !isAdminUser(refreshResult.data.user)) {
+    return null;
+  }
+  return refreshResult.data;
+}
+
+/**
  * Proxies an authenticated admin request to the backend, refreshing the
- * access token once if it has expired. Cookies are rotated transparently.
+ * access token when it is missing or expired. Cookies are rotated transparently.
  */
 export async function proxyAdminRequest(
   request: NextRequest,
   backendPath: string,
 ): Promise<NextResponse> {
   const accessToken = request.cookies.get(ACCESS_COOKIE)?.value;
-  if (!accessToken) {
-    return NextResponse.json({ message: "Not authenticated" }, { status: 401 });
-  }
-
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
   const method = request.method.toUpperCase();
-  const hasBody = method !== "GET" && method !== "HEAD";
-  let body: ArrayBuffer | undefined;
-  if (hasBody) {
-    try {
-      body = await request.arrayBuffer();
-    } catch {
-      return NextResponse.json(
-        { message: "Could not read the request body." },
-        { status: 400 },
-      );
-    }
-  }
   const contentType = request.headers.get("content-type");
 
-  const forward = (token: string) =>
-    fetch(`${BACKEND_API_URL}${backendPath}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(contentType ? { "Content-Type": contentType } : {}),
-      },
-      body: body && body.byteLength > 0 ? body : undefined,
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    });
-
   try {
-    let response = await forward(accessToken);
+    let token = accessToken;
     let refreshedTokens: AuthSession | null = null;
 
-    if (response.status === 401) {
-      const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
-      if (refreshToken) {
-        const refreshResult = await refreshWithBackend(refreshToken);
-        if (refreshResult.ok && isAdminUser(refreshResult.data.user)) {
-          refreshedTokens = refreshResult.data;
-          response = await forward(refreshResult.data.accessToken);
-        }
+    if (!token) {
+      refreshedTokens = await refreshAdminSession(refreshToken);
+      if (!refreshedTokens) {
+        return clearAuthCookies(
+          NextResponse.json({ message: "Not authenticated" }, { status: 401 }),
+        );
+      }
+      token = refreshedTokens.accessToken;
+    }
+
+    const hasBody = method !== "GET" && method !== "HEAD";
+    let body: ArrayBuffer | undefined;
+    if (hasBody) {
+      try {
+        body = await request.arrayBuffer();
+      } catch {
+        return NextResponse.json(
+          { message: "Could not read the request body." },
+          { status: 400 },
+        );
+      }
+    }
+
+    const forward = (accessTokenValue: string) =>
+      fetch(`${BACKEND_API_URL}${backendPath}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${accessTokenValue}`,
+          ...(contentType ? { "Content-Type": contentType } : {}),
+        },
+        body: body && body.byteLength > 0 ? body : undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      });
+
+    let response = await forward(token);
+
+    if (response.status === 401 && !refreshedTokens) {
+      refreshedTokens = await refreshAdminSession(refreshToken);
+      if (refreshedTokens) {
+        response = await forward(refreshedTokens.accessToken);
       }
     }
 

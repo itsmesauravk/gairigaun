@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
@@ -11,22 +11,16 @@ import { Reveal } from "@/components/ui/Reveal";
 import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { PlayIcon, VolumeIcon } from "@/components/ui/icons";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
 import {
-  galleryItems,
-  type GalleryCategory,
+  galleryCategories as fallbackGalleryCategories,
+  galleryItems as fallbackGalleryItems,
+  type GalleryCategoryOption,
   type GalleryItem,
 } from "@/lib/content";
 
-type FilterId = "all" | GalleryCategory;
-
-const filters: { id: FilterId; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "stay", label: "Stay" },
-  { id: "nature", label: "Nature" },
-  { id: "events", label: "Events" },
-  { id: "video", label: "Video" },
-];
+type FilterId = string;
 
 const aspectClasses: Record<NonNullable<GalleryItem["span"]> | "default", string> = {
   wide: "aspect-[4/3]",
@@ -35,16 +29,72 @@ const aspectClasses: Record<NonNullable<GalleryItem["span"]> | "default", string
 };
 
 export function Gallery() {
+  const website = useWebsiteConfig();
+  const [items, setItems] = useState<GalleryItem[]>(fallbackGalleryItems);
+  const [categories, setCategories] = useState<GalleryCategoryOption[]>(
+    fallbackGalleryCategories,
+  );
   const [filter, setFilter] = useState<FilterId>("all");
   const [lightboxIndex, setLightboxIndex] = useState(-1);
   const [videoItem, setVideoItem] = useState<GalleryItem | null>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/gallery", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then(
+        (
+          data:
+            | {
+                items?: GalleryItem[];
+                categories?: GalleryCategoryOption[];
+              }
+            | null,
+        ) => {
+          if (cancelled || !data) return;
+          if (Array.isArray(data.items)) {
+            setItems(data.items);
+          }
+          if (Array.isArray(data.categories) && data.categories.length > 0) {
+            setCategories(data.categories);
+          }
+        },
+      )
+      .catch(() => {
+        // Keep the built-in gallery if the API is unavailable.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const filters = useMemo<{ id: FilterId; label: string }[]>(
+    () => [
+      { id: "all", label: "All" },
+      ...categories.map((category) => ({
+        id: category.id,
+        label: category.name,
+      })),
+    ],
+    [categories],
+  );
+
+  const activeFilter =
+    filter === "all" ||
+    categories.some((category) => category.id === filter)
+      ? filter
+      : "all";
+
+  const categoryName = (id: string) =>
+    categories.find((category) => category.id === id)?.name ?? id;
+
   const visibleItems = useMemo(
     () =>
-      filter === "all"
-        ? galleryItems
-        : galleryItems.filter((item) => item.category === filter),
-    [filter],
+      activeFilter === "all"
+        ? items
+        : items.filter((item) => item.category === activeFilter),
+    [items, activeFilter],
   );
 
   const photoItems = useMemo(
@@ -82,7 +132,7 @@ export function Gallery() {
         <Reveal>
           <SectionHeading
             eyebrow="Gallery"
-            title="Life at Gairigaun, frame by frame."
+            title={`Life at ${website.shortName}, frame by frame.`}
             description="Morning mist, villa verandas, garden dinners and the occasional bloom caught on film."
           />
         </Reveal>
@@ -94,13 +144,11 @@ export function Gallery() {
             className="flex flex-wrap gap-2"
           >
             {filters.map((item) => {
-              const active = filter === item.id;
+              const active = activeFilter === item.id;
               const count =
                 item.id === "all"
-                  ? galleryItems.length
-                  : galleryItems.filter(
-                      (entry) => entry.category === item.id,
-                    ).length;
+                  ? items.length
+                  : items.filter((entry) => entry.category === item.id).length;
               return (
                 <button
                   key={item.id}
@@ -190,11 +238,7 @@ export function Gallery() {
                           Film
                         </>
                       ) : (
-                        (item.category === "stay"
-                          ? "Stay"
-                          : item.category === "nature"
-                            ? "Nature"
-                            : "Events")
+                        categoryName(item.category)
                       )}
                     </Badge>
                   </span>
@@ -247,7 +291,7 @@ export function Gallery() {
         open={videoItem !== null}
         onClose={() => setVideoItem(null)}
         title={videoItem?.caption}
-        description="Short film from Gairigaun Eco Regency"
+        description={`Short film from ${website.name}`}
         width="lg"
         footer={
           <Button

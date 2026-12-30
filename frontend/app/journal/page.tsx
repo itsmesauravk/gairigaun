@@ -1,11 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { journalPosts } from "@/lib/content";
+import { getWebsiteConfig } from "@/lib/site-config/get-website-config";
 
-export default function JournalPage() {
+export default async function JournalPage() {
+  const website = await getWebsiteConfig();
+
   return (
     <main className="min-h-screen bg-background px-5 pb-20 pt-10 text-on-surface md:px-12">
-      <Link href="/#journal" className="type-label-md uppercase text-primary">← Back to Gairigaun</Link>
+      <Link href="/#journal" className="type-label-md uppercase text-primary">← Back to {website.shortName}</Link>
       <header className="mx-auto mt-12 max-w-3xl text-center">
         <p className="type-label-md uppercase text-secondary">Journal</p>
         <h1 className="type-display-lg mt-3">Notes from the hillside.</h1>

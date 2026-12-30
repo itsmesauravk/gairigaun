@@ -9,9 +9,10 @@ import {
   LeafIcon,
   MapPinIcon,
 } from "@/components/ui/icons";
-import { introFacts, introImage, site } from "@/lib/content";
+import { introFacts, introImage } from "@/lib/content";
+import type { WebsiteConfig } from "@/lib/site-config/types";
 
-export function Intro() {
+export function Intro({ website }: { website: WebsiteConfig }) {
   return (
     <Section tone="surface" id="story">
       <div className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-20">
@@ -22,11 +23,12 @@ export function Intro() {
           </h2>
           <div className="type-body-lg mt-6 space-y-4 text-pretty text-on-surface-variant">
             <p>
-              Tucked into a quiet hillside village in Chandragiri, Gairigaun is
-              only a short drive from Kathmandu&apos;s Ring Road — yet the city
-              feels a world away. Here, mornings begin with birdsong, mist
-              settles over the garden, and the day unfolds at the pace of the
-              villagers around you.
+              Tucked into a quiet hillside village in{" "}
+              {website.locality.split(",")[0] || website.locality},{" "}
+              {website.shortName} is only a short drive from Kathmandu&apos;s
+              Ring Road — yet the city feels a world away. Here, mornings begin
+              with birdsong, mist settles over the garden, and the day unfolds
+              at the pace of the villagers around you.
             </p>
             <p>
               Our eco retreat is built with local stone, timber and rammed
@@ -60,7 +62,7 @@ export function Intro() {
               Discover our villas
             </Button>
             <a
-              href={site.directionsUrl}
+              href={website.location.directionsUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="type-label-md inline-flex items-center gap-2 uppercase text-primary transition-colors duration-150 hover:text-primary-container"
@@ -96,7 +98,7 @@ export function Intro() {
               </span>
               <div>
                 <p className="type-label-md uppercase text-secondary">
-                  Chandragiri · Kathmandu
+                  {website.locality}
                 </p>
                 <p className="type-body-sm mt-0.5 text-on-surface-variant">
                   1,520 m above the valley

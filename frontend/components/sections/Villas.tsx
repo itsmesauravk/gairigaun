@@ -9,11 +9,10 @@ import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { GuestsIcon, LeafIcon } from "@/components/ui/icons";
 import { useSiteActions } from "@/components/site/SiteActions";
-import { villas } from "@/lib/content";
 import { formatNpr } from "@/lib/format";
 
 export function Villas() {
-  const { openBooking } = useSiteActions();
+  const { openBooking, villas } = useSiteActions();
 
   return (
     <Section tone="tint" id="villas">
@@ -22,7 +21,7 @@ export function Villas() {
           <SectionHeading
             eyebrow="Villas"
             title="Rest among the gardens."
-            description="Three private villas, each with its own view, veranda and quiet corner of the hills. Rates include breakfast, Wi-Fi and taxes."
+            description="Private villas, each with its own view, veranda and quiet corner of the hills. Rates include breakfast, Wi-Fi and taxes."
           />
         </Reveal>
         <Reveal delay={0.08}>
@@ -35,8 +34,9 @@ export function Villas() {
         </Reveal>
       </div>
 
-      <div className="mt-12 flex flex-col gap-8">
-        {villas.map((villa, index) => (
+      {villas.length > 0 ? (
+        <div className="mt-12 flex flex-col gap-8">
+          {villas.map((villa, index) => (
           <Reveal key={villa.id} delay={index * 0.07} className="h-full">
             <Card variant="interactive" className={`grid grid-cols-1 items-center gap-0 md:grid-cols-2 ${index % 2 ? "md:[&>div:first-child]:order-2" : ""}`}>
               <div className="relative">
@@ -100,6 +100,7 @@ export function Villas() {
                         type: "stay",
                         guests: Math.min(2, villa.sleeps),
                         interest: `${villa.name} stay`,
+                        intent: "booking",
                       })
                     }
                   >
@@ -109,8 +110,29 @@ export function Villas() {
               </div>
             </Card>
           </Reveal>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-12 rounded-xs border border-outline-variant/60 bg-surface-lowest p-10 text-center">
+          <p className="type-headline-sm text-on-surface">
+            Villas are being refreshed.
+          </p>
+          <p className="type-body-md mx-auto mt-2 max-w-md text-on-surface-variant">
+            Our team is updating this season&apos;s stays. Send us an enquiry and
+            we will help you plan your visit.
+          </p>
+          <Button
+            variant="primary"
+            size="md"
+            className="mt-6"
+            onClick={() =>
+              openBooking({ title: "Enquire now", type: "stay", interest: "stay" })
+            }
+          >
+            Enquire now
+          </Button>
+        </div>
+      )}
     </Section>
   );
 }

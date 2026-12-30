@@ -1,4 +1,7 @@
+"use client";
+
 import { cn } from "@/lib/cn";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { LeafIcon } from "./icons";
 
 type LogoProps = {
@@ -7,7 +10,22 @@ type LogoProps = {
   compact?: boolean;
 };
 
+function brandSubline(name: string, shortName: string, tagline: string): string {
+  const trimmedName = name.trim();
+  const trimmedShort = shortName.trim();
+  if (
+    trimmedShort &&
+    trimmedName.toLowerCase().startsWith(trimmedShort.toLowerCase())
+  ) {
+    const remainder = trimmedName.slice(trimmedShort.length).trim();
+    if (remainder) return remainder;
+  }
+  return tagline;
+}
+
 export function Logo({ tone = "dark", className, compact = false }: LogoProps) {
+  const website = useWebsiteConfig();
+
   return (
     <span
       className={cn(
@@ -33,7 +51,7 @@ export function Logo({ tone = "dark", className, compact = false }: LogoProps) {
             compact && "text-[19px]",
           )}
         >
-          Gairigaun
+          {website.shortName}
         </span>
         <span
           className={cn(
@@ -41,7 +59,7 @@ export function Logo({ tone = "dark", className, compact = false }: LogoProps) {
             tone === "light" ? "text-surface-lowest/70" : "text-secondary",
           )}
         >
-          Eco Regency
+          {brandSubline(website.name, website.shortName, website.tagline)}
         </span>
       </span>
     </span>

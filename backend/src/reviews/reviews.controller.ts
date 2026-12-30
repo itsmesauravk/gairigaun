@@ -56,6 +56,13 @@ export class AdminReviewsController {
     return this.reviews.listAdmin(query);
   }
 
+  @Post()
+  @Permissions('content.publish')
+  @ApiOperation({ summary: 'Create a review from the admin workspace' })
+  create(@Body() dto: CreateReviewDto) {
+    return this.reviews.create(dto);
+  }
+
   @Patch(':id/status')
   @Permissions('content.publish')
   @ApiOperation({ summary: 'Approve, reject or reset a review' })

@@ -14,6 +14,7 @@ import {
   StarIcon,
 } from "@/components/ui/icons";
 import { useSiteActions } from "@/components/site/SiteActions";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
 import { seedReviews, type Review } from "@/lib/content";
 
@@ -45,6 +46,7 @@ function Stars({ rating, light = false }: { rating: number; light?: boolean }) {
 
 export function Reviews() {
   const { recentReview, openReview } = useSiteActions();
+  const website = useWebsiteConfig();
   const [storedReviews, setStoredReviews] = useState<Review[]>([]);
 
   useEffect(() => {
@@ -199,7 +201,7 @@ export function Reviews() {
                         <p className="type-body-sm text-on-primary/70">
                           {[review.location, review.stay]
                             .filter(Boolean)
-                            .join(" · ") || "Guest of Gairigaun"}
+                            .join(" · ") || `Guest of ${website.shortName}`}
                         </p>
                       </div>
                     </figcaption>

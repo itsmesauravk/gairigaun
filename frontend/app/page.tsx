@@ -12,24 +12,26 @@ import { Villas } from "@/components/sections/Villas";
 import { Visit } from "@/components/sections/Visit";
 import { SiteActionsProvider } from "@/components/site/SiteActions";
 import { WhatsAppConcierge } from "@/components/site/WhatsAppConcierge";
-import { activeClient } from "@/config/client";
+import { getWebsiteConfig } from "@/lib/site-config/get-website-config";
 
-export default function Home() {
+export default async function Home() {
+  const website = await getWebsiteConfig();
+
   return (
     <SiteActionsProvider>
       <div id="top">
         <Header />
         <main>
           <Hero />
-          {activeClient.features.intro && <Intro />}
-          {activeClient.features.villas && <Villas />}
-          {activeClient.features.packages && <Packages />}
-          {activeClient.features.events && <Events />}
-          {activeClient.features.gallery && <Gallery />}
-          {activeClient.features.journal && <Journal />}
-          {activeClient.features.reviews && <Reviews />}
-          {activeClient.features.visit && <Visit />}
-          {activeClient.features.newsletter && <Newsletter />}
+          {website.features.intro && <Intro website={website} />}
+          {website.features.villas && <Villas />}
+          {website.features.packages && <Packages />}
+          {website.features.events && <Events />}
+          {website.features.gallery && <Gallery />}
+          {website.features.journal && <Journal />}
+          {website.features.reviews && <Reviews />}
+          {website.features.visit && <Visit website={website} />}
+          {website.features.newsletter && <Newsletter />}
         </main>
         <Footer />
         <WhatsAppConcierge />

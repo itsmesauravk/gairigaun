@@ -1,5 +1,7 @@
+"use client";
+
 import Image from "next/image";
-import { activeClient } from "@/config/client";
+import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
 
 type AdminBrandProps = {
@@ -9,19 +11,21 @@ type AdminBrandProps = {
 };
 
 /**
- * Client-branded logo for the admin area. Reads the active client's assets so
- * switching clients only requires updating `config/client.ts`.
+ * Client-branded logo for the admin area. Reads the normalized website
+ * configuration from `/api/site` so admin and public branding stay in sync.
  */
 export function AdminBrand({
   variant = "full",
   className,
   priority = false,
 }: AdminBrandProps) {
+  const website = useWebsiteConfig();
+
   if (variant === "mark") {
     return (
       <Image
-        src={activeClient.assets.logoMark}
-        alt={activeClient.displayName}
+        src={website.assets.logoMark}
+        alt={website.name}
         width={818}
         height={694}
         priority={priority}
@@ -32,8 +36,8 @@ export function AdminBrand({
 
   return (
     <Image
-      src={activeClient.assets.logo}
-      alt={activeClient.displayName}
+      src={website.assets.logo}
+      alt={website.name}
       width={1396}
       height={1127}
       priority={priority}
