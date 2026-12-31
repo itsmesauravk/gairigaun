@@ -80,28 +80,28 @@ export class AdminEventsController {
   constructor(private readonly events: EventsService) {}
 
   @Get()
-  @Permissions('content.view')
+  @Permissions('content.events.view')
   @ApiOperation({ summary: 'List all site events' })
   async list() {
     return { events: await this.events.listAdmin() };
   }
 
   @Post()
-  @Permissions('content.publish')
+  @Permissions('content.events.create')
   @ApiOperation({ summary: 'Create a site event' })
   create(@Body() dto: CreateSiteEventDto) {
     return this.events.create(dto);
   }
 
   @Patch(':id')
-  @Permissions('content.publish')
+  @Permissions('content.events.update')
   @ApiOperation({ summary: 'Update a site event' })
   update(@Param('id') id: string, @Body() dto: UpdateSiteEventDto) {
     return this.events.update(id, dto);
   }
 
   @Delete(':id')
-  @Permissions('content.publish')
+  @Permissions('content.events.delete')
   @ApiOperation({ summary: 'Delete a site event' })
   remove(@Param('id') id: string) {
     return this.events.remove(id);
@@ -116,28 +116,28 @@ export class AdminGalleryController {
   constructor(private readonly gallery: GalleryService) {}
 
   @Get()
-  @Permissions('content.view')
+  @Permissions('content.gallery.view')
   @ApiOperation({ summary: 'List all gallery items' })
   async list() {
     return { items: await this.gallery.listAdmin() };
   }
 
   @Post()
-  @Permissions('content.publish')
+  @Permissions('content.gallery.create')
   @ApiOperation({ summary: 'Create a gallery item' })
   create(@Body() dto: CreateGalleryItemDto) {
     return this.gallery.create(dto);
   }
 
   @Patch(':id')
-  @Permissions('content.publish')
+  @Permissions('content.gallery.update')
   @ApiOperation({ summary: 'Update a gallery item' })
   update(@Param('id') id: string, @Body() dto: UpdateGalleryItemDto) {
     return this.gallery.update(id, dto);
   }
 
   @Delete(':id')
-  @Permissions('content.publish')
+  @Permissions('content.gallery.delete')
   @ApiOperation({ summary: 'Delete a gallery item' })
   remove(@Param('id') id: string) {
     return this.gallery.remove(id);
@@ -152,28 +152,28 @@ export class AdminGalleryCategoriesController {
   constructor(private readonly gallery: GalleryService) {}
 
   @Get()
-  @Permissions('content.view')
+  @Permissions('content.gallery.view')
   @ApiOperation({ summary: 'List gallery categories' })
   async list() {
     return { categories: await this.gallery.listCategories() };
   }
 
   @Post()
-  @Permissions('content.publish')
+  @Permissions('content.gallery.update')
   @ApiOperation({ summary: 'Create a gallery category' })
   create(@Body() dto: CreateGalleryCategoryDto) {
     return this.gallery.createCategory(dto);
   }
 
   @Patch(':id')
-  @Permissions('content.publish')
+  @Permissions('content.gallery.update')
   @ApiOperation({ summary: 'Rename a gallery category' })
   update(@Param('id') id: string, @Body() dto: UpdateGalleryCategoryDto) {
     return this.gallery.updateCategory(id, dto);
   }
 
   @Delete(':id')
-  @Permissions('content.publish')
+  @Permissions('content.gallery.update')
   @ApiOperation({ summary: 'Delete a gallery category' })
   remove(@Param('id') id: string) {
     return this.gallery.removeCategory(id);
@@ -188,28 +188,28 @@ export class AdminJournalController {
   constructor(private readonly journal: JournalService) {}
 
   @Get()
-  @Permissions('content.view')
+  @Permissions('content.journal.view')
   @ApiOperation({ summary: 'List all journal posts' })
   async list() {
     return { posts: await this.journal.listAdmin() };
   }
 
   @Post()
-  @Permissions('content.publish')
+  @Permissions('content.journal.create')
   @ApiOperation({ summary: 'Create a journal post' })
   create(@Body() dto: CreateJournalPostDto) {
     return this.journal.create(dto);
   }
 
   @Patch(':id')
-  @Permissions('content.publish')
+  @Permissions('content.journal.update')
   @ApiOperation({ summary: 'Update a journal post' })
   update(@Param('id') id: string, @Body() dto: UpdateJournalPostDto) {
     return this.journal.update(id, dto);
   }
 
   @Delete(':id')
-  @Permissions('content.publish')
+  @Permissions('content.journal.delete')
   @ApiOperation({ summary: 'Delete a journal post' })
   remove(@Param('id') id: string) {
     return this.journal.remove(id);

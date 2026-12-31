@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -7,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { QueryResultRow } from 'pg';
 import { durationToSeconds } from '../common/utils/duration';
 import { isUniqueViolation } from '../common/utils/pg-error';
@@ -16,6 +17,8 @@ import { RedisService } from '../redis/redis.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RegisterSuperAdminDto } from './dto/register-super-admin.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { AuthenticatedUser } from './interfaces/authenticated-user.interface';
 import { PasswordService } from './password.service';
 
@@ -49,12 +52,20 @@ interface RefreshTokenPayload {
   type?: string;
 }
 
+interface OtpChallengePayload {
+  sub: string;
+  jti: string;
+  type?: string;
+}
+
 @Injectable()
 export class AuthService {
   private readonly jwtSecret: string;
   private readonly refreshSecret: string;
   private readonly accessTtlSeconds: number;
   private readonly refreshTtlSeconds: number;
+  private readonly otpCode: string;
+  private readonly otpTtlSeconds: number;
 
   constructor(
     private readonly db: DatabaseService,
@@ -72,6 +83,11 @@ export class AuthService {
     this.refreshTtlSeconds = durationToSeconds(
       config.get<string>('REFRESH_EXPIRES_IN'),
       '7d',
+    );
+    this.otpCode = config.get<string>('LOGIN_OTP_CODE')?.trim() || '123456';
+    this.otpTtlSeconds = durationToSeconds(
+      config.get<string>('LOGIN_OTP_EXPIRES_IN'),
+      '5m',
     );
   }
 
@@ -179,28 +195,56 @@ export class AuthService {
       throw error;
     }
 
-    return this.login({ email, password: dto.password });
+    const user = await this.authenticateCredentials(email, dto.password);
+    const tokens = await this.issueTokens(user);
+    return { ...tokens, user };
   }
 
   async login(dto: LoginDto) {
-    const email = this.normalizeEmail(dto.email);
-    const result = await this.db.query<{
-      id: string;
-      password_hash: string;
-      is_active: boolean;
-    }>('SELECT id, password_hash, is_active FROM users WHERE email = $1', [
-      email,
-    ]);
-    const row = result.rows[0];
+    const user = await this.authenticateCredentials(dto.email, dto.password);
+    if (this.requiresOtp(user)) {
+      return this.createLoginChallenge(user);
+    }
+    const tokens = await this.issueTokens(user);
+    return { ...tokens, user };
+  }
+
+  async verifyOtp(dto: VerifyOtpDto) {
+    const payload = await this.verifyToken<OtpChallengePayload>(
+      dto.challengeToken,
+      this.jwtSecret,
+    );
     if (
-      !row ||
-      !row.is_active ||
-      !(await this.passwords.verify(dto.password, row.password_hash))
+      payload.type !== 'otp' ||
+      typeof payload.sub !== 'string' ||
+      typeof payload.jti !== 'string'
     ) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid verification session');
     }
 
-    const user = await this.getProfile(row.id);
+    const storedUserId = await this.redis.getLoginChallenge(payload.jti);
+    if (!storedUserId || storedUserId !== payload.sub) {
+      throw new UnauthorizedException(
+        'Verification session has expired. Please sign in again.',
+      );
+    }
+
+    if (!this.codesMatch(dto.code, this.otpCode)) {
+      throw new UnauthorizedException('Invalid verification code');
+    }
+
+    await this.redis.deleteLoginChallenge(payload.jti);
+
+    let user: AuthenticatedUser;
+    try {
+      user = await this.getProfile(payload.sub);
+    } catch {
+      throw new UnauthorizedException('Account no longer exists');
+    }
+    if (!user.isActive) {
+      throw new UnauthorizedException('Account is inactive');
+    }
+
     const tokens = await this.issueTokens(user);
     return { ...tokens, user };
   }
@@ -293,10 +337,103 @@ export class AuthService {
     return this.toProfile(row);
   }
 
+  async updateProfile(
+    userId: string,
+    dto: UpdateProfileDto,
+  ): Promise<AuthenticatedUser> {
+    if (!dto.displayName && !dto.newPassword) {
+      throw new BadRequestException('Provide a display name or new password');
+    }
+
+    const userResult = await this.db.query<{
+      password_hash: string;
+    }>('SELECT password_hash FROM users WHERE id = $1', [userId]);
+    const existing = userResult.rows[0];
+    if (!existing) throw new NotFoundException('User not found');
+
+    let nextPasswordHash: string | undefined;
+    if (dto.newPassword) {
+      if (!dto.currentPassword) {
+        throw new BadRequestException(
+          'Enter your current password to set a new password',
+        );
+      }
+      const matches = await this.passwords.verify(
+        dto.currentPassword,
+        existing.password_hash,
+      );
+      if (!matches) {
+        throw new UnauthorizedException('Current password is incorrect');
+      }
+      nextPasswordHash = await this.passwords.hash(dto.newPassword);
+    }
+
+    await this.db.query(
+      `UPDATE users SET
+         display_name = COALESCE($2, display_name),
+         password_hash = COALESCE($3, password_hash),
+         updated_at = NOW()
+       WHERE id = $1`,
+      [userId, dto.displayName?.trim() || null, nextPasswordHash ?? null],
+    );
+
+    return this.getProfile(userId);
+  }
+
   requireSuper(user: AuthenticatedUser): void {
     if (!user.roles.includes('super_admin')) {
       throw new ForbiddenException('Super admin permission required');
     }
+  }
+
+  private async authenticateCredentials(
+    rawEmail: string,
+    password: string,
+  ): Promise<AuthenticatedUser> {
+    const email = this.normalizeEmail(rawEmail);
+    const result = await this.db.query<{
+      id: string;
+      password_hash: string;
+      is_active: boolean;
+    }>('SELECT id, password_hash, is_active FROM users WHERE email = $1', [
+      email,
+    ]);
+    const row = result.rows[0];
+    if (
+      !row ||
+      !row.is_active ||
+      !(await this.passwords.verify(password, row.password_hash))
+    ) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    return this.getProfile(row.id);
+  }
+
+  private requiresOtp(user: AuthenticatedUser): boolean {
+    // Every workspace/admin account must complete OTP verification on login,
+    // regardless of whether it uses a built-in or custom role. The public
+    // "user" role is not an admin role.
+    return user.roles.some((role) => role !== 'user');
+  }
+
+  private async createLoginChallenge(user: AuthenticatedUser) {
+    const jti = randomUUID();
+    const challengeToken = await this.jwt.signAsync(
+      { sub: user.id, jti, type: 'otp' },
+      { secret: this.jwtSecret, expiresIn: this.otpTtlSeconds },
+    );
+    await this.redis.setLoginChallenge(jti, user.id, this.otpTtlSeconds);
+    return {
+      requiresOtp: true as const,
+      challengeToken,
+      expiresIn: this.otpTtlSeconds,
+    };
+  }
+
+  private codesMatch(provided: string, expected: string): boolean {
+    const left = Buffer.from(provided);
+    const right = Buffer.from(expected);
+    return left.length === right.length && timingSafeEqual(left, right);
   }
 
   private async issueTokens(user: AuthenticatedUser) {

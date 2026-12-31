@@ -9,9 +9,11 @@ import { AdminIcon } from "./AdminIcon";
 
 export function AdminQuickSearch({
   roles,
+  permissions = [],
   className,
 }: {
   roles: readonly string[];
+  permissions?: readonly string[];
   className?: string;
 }) {
   const website = useWebsiteConfig();
@@ -19,8 +21,11 @@ export function AdminQuickSearch({
   const [open, setOpen] = useState(false);
 
   const items = useMemo(
-    () => getAdminNavigation(roles, website.features).flatMap((group) => group.items),
-    [roles, website.features],
+    () =>
+      getAdminNavigation(roles, website.features, permissions).flatMap(
+        (group) => group.items,
+      ),
+    [roles, permissions, website.features],
   );
   const normalized = query.trim().toLowerCase();
   const results = normalized

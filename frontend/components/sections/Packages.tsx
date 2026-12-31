@@ -15,7 +15,11 @@ import {
 import { useSiteActions } from "@/components/site/SiteActions";
 import { formatNpr } from "@/lib/format";
 
-export function Packages() {
+export function Packages({
+  showViewMore = true,
+}: {
+  showViewMore?: boolean;
+}) {
   const { packages, openBooking } = useSiteActions();
   const visiblePackages = packages.filter((pkg) => pkg.active);
 
@@ -59,7 +63,10 @@ export function Packages() {
           <div className="mt-12 grid gap-7 md:grid-cols-2 lg:grid-cols-3">
             {visiblePackages.map((pkg, index) => (
               <Reveal key={pkg.id} delay={index * 0.07} className="h-full">
-                <article className="group flex h-full flex-col overflow-hidden rounded-xs border border-on-primary/15 bg-on-primary/[0.06] transition-colors duration-300 hover:border-on-primary/35">
+                <article
+                  id={`package-${pkg.id}`}
+                  className="group flex h-full scroll-mt-28 flex-col overflow-hidden rounded-xs border border-on-primary/15 bg-on-primary/[0.06] transition-colors duration-300 hover:border-on-primary/35"
+                >
                   <div className="relative h-44 overflow-hidden">
                     <Image
                       src={pkg.image}
@@ -159,6 +166,19 @@ export function Packages() {
           Sample rates for planning · packages can be tailored for groups,
           seasons and private buyouts.
         </p>
+
+        {showViewMore ? (
+          <div className="mt-8 flex justify-center">
+            <Button
+              href="/packages"
+              variant="inverse"
+              size="md"
+              iconRight={<ArrowRightIcon className="h-4 w-4" />}
+            >
+              View more
+            </Button>
+          </div>
+        ) : null}
       </div>
     </Section>
   );

@@ -1,45 +1,64 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import * as Popover from "@radix-ui/react-popover";
 import { cn } from "@/lib/cn";
 import { AdminIcon } from "./AdminIcon";
 
-type Notification = {
+type AdminNotificationsProps = {
+  pendingBookings?: number;
+  pendingEnquiries?: number;
+};
+
+type NotificationItem = {
   id: string;
   title: string;
   description: string;
   time: string;
+  href: string;
   unread: boolean;
 };
 
-const initialNotifications: Notification[] = [
-  {
-    id: "note-1",
-    title: "New booking enquiry",
-    description: "Nisha Basnet requested Valentine's Garden Dinner.",
-    time: "12 min ago",
-    unread: true,
-  },
-  {
-    id: "note-2",
-    title: "Package review due",
-    description: "Weekend Unwind was updated by Priya Gurung.",
-    time: "1 hour ago",
-    unread: true,
-  },
-  {
-    id: "note-3",
-    title: "Invitation accepted",
-    description: "Maya Rai joined the admin workspace.",
-    time: "Yesterday",
-    unread: false,
-  },
-];
+export function AdminNotifications({
+  pendingBookings = 0,
+  pendingEnquiries = 0,
+}: AdminNotificationsProps) {
+  const [readIds, setReadIds] = useState<string[]>([]);
 
-export function AdminNotifications() {
-  const [notifications, setNotifications] = useState(initialNotifications);
+  const notifications: NotificationItem[] = [
+    ...(pendingBookings > 0
+      ? [
+          {
+            id: "pending-bookings",
+            title: `${pendingBookings} pending booking${pendingBookings === 1 ? "" : "s"}`,
+            description:
+              "New stay, package or event booking requests are waiting for confirmation.",
+            time: "Needs review",
+            href: "/admin/bookings",
+            unread: !readIds.includes("pending-bookings"),
+          },
+        ]
+      : []),
+    ...(pendingEnquiries > 0
+      ? [
+          {
+            id: "pending-enquiries",
+            title: `${pendingEnquiries} pending event enquir${pendingEnquiries === 1 ? "y" : "ies"}`,
+            description: "Event enquiries submitted from the client site need a response.",
+            time: "Needs response",
+            href: "/admin/enquiries",
+            unread: !readIds.includes("pending-enquiries"),
+          },
+        ]
+      : []),
+  ];
+
   const unreadCount = notifications.filter((item) => item.unread).length;
+
+  function markAllRead() {
+    setReadIds(notifications.map((item) => item.id));
+  }
 
   return (
     <Popover.Root>
@@ -76,45 +95,58 @@ export function AdminNotifications() {
             {unreadCount > 0 ? (
               <button
                 type="button"
-                onClick={() =>
-                  setNotifications((items) =>
-                    items.map((item) => ({ ...item, unread: false })),
-                  )
-                }
+                onClick={markAllRead}
                 className="type-label-sm uppercase text-primary hover:underline"
               >
                 Mark all read
               </button>
             ) : null}
           </div>
-          <ul className="max-h-80 divide-y divide-outline-variant/40 overflow-y-auto">
-            {notifications.map((item) => (
-              <li
-                key={item.id}
-                className={cn(
-                  "flex gap-3 px-4 py-3",
-                  item.unread ? "bg-primary/[0.035]" : "bg-transparent",
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-                    item.unread ? "bg-primary" : "bg-outline-variant",
-                  )}
-                />
-                <div className="min-w-0">
-                  <p className="type-label-md text-on-surface">{item.title}</p>
-                  <p className="type-body-sm mt-0.5 text-on-surface-variant">
-                    {item.description}
-                  </p>
-                  <p className="type-label-sm mt-1.5 uppercase text-outline">
-                    {item.time}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {notifications.length > 0 ? (
+            <ul className="max-h-80 divide-y divide-outline-variant/40 overflow-y-auto">
+              {notifications.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    onClick={() =>
+                      setReadIds((current) =>
+                        current.includes(item.id)
+                          ? current
+                          : [...current, item.id],
+                      )
+                    }
+                    className={cn(
+                      "flex gap-3 px-4 py-3 transition-colors hover:bg-surface-low",
+                      item.unread ? "bg-primary/[0.035]" : "bg-transparent",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
+                        item.unread ? "bg-primary" : "bg-outline-variant",
+                      )}
+                    />
+                    <div className="min-w-0">
+                      <p className="type-label-md text-on-surface">
+                        {item.title}
+                      </p>
+                      <p className="type-body-sm mt-0.5 text-on-surface-variant">
+                        {item.description}
+                      </p>
+                      <p className="type-label-sm mt-1.5 uppercase text-outline">
+                        {item.time}
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="type-body-sm px-4 py-8 text-center text-on-surface-variant">
+              No pending bookings or enquiries right now.
+            </p>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

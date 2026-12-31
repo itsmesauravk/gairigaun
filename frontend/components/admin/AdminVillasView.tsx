@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/Card";
 import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { TextareaField } from "@/components/ui/TextareaField";
+import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type { VillaRecord } from "@/lib/admin/types";
 import { formatNpr } from "@/lib/format";
@@ -64,7 +66,8 @@ function toDraft(villa: VillaRecord): VillaDraft {
   };
 }
 
-export function AdminVillasView() {
+export function AdminVillasView({ currentUser }: { currentUser: AuthUser }) {
+  const canManage = hasPermission(currentUser, "villas.manage");
   const [rows, setRows] = useState<VillaRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -291,27 +294,30 @@ export function AdminVillasView() {
       key: "actions",
       header: "Actions",
       align: "right",
-      render: (villa) => (
-        <div className="flex items-center justify-end gap-3">
-          <AdminToggle
-            checked={villa.status === "published"}
-            disabled={updatingId === villa.id}
-            onChange={(checked) =>
-              void setStatus(villa.id, checked ? "published" : "draft")
-            }
-            label="Published"
-            className="items-center whitespace-nowrap"
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => openEdit(villa)}
-            iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
-          >
-            Edit
-          </Button>
-        </div>
-      ),
+      render: (villa) =>
+        canManage ? (
+          <div className="flex items-center justify-end gap-3">
+            <AdminToggle
+              checked={villa.status === "published"}
+              disabled={updatingId === villa.id}
+              onChange={(checked) =>
+                void setStatus(villa.id, checked ? "published" : "draft")
+              }
+              label="Published"
+              className="items-center whitespace-nowrap"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openEdit(villa)}
+              iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
+            >
+              Edit
+            </Button>
+          </div>
+        ) : (
+          <span className="type-body-sm text-outline">—</span>
+        ),
     },
   ];
 
@@ -337,14 +343,16 @@ export function AdminVillasView() {
         />
         <div className="flex flex-wrap items-center gap-2">
           <AdminViewToggle value={view} onChange={setView} />
-          <Button
-            variant="primary"
-            size="sm"
-            iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-            onClick={openCreate}
-          >
-            Add villa
-          </Button>
+          {canManage ? (
+            <Button
+              variant="primary"
+              size="sm"
+              iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+              onClick={openCreate}
+            >
+              Add villa
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -378,9 +386,11 @@ export function AdminVillasView() {
               title="No villas match your filters"
               description="Try a different tab or search term, or add a new villa."
               action={
-                <Button variant="primary" size="sm" onClick={openCreate}>
-                  Add villa
-                </Button>
+                canManage ? (
+                  <Button variant="primary" size="sm" onClick={openCreate}>
+                    Add villa
+                  </Button>
+                ) : undefined
               }
             />
           </div>
@@ -449,25 +459,27 @@ export function AdminVillasView() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 border-t border-outline-variant/50 px-5 py-3.5">
-                  <AdminToggle
-                    checked={villa.status === "published"}
-                    disabled={updatingId === villa.id}
-                    onChange={(checked) =>
-                      void setStatus(villa.id, checked ? "published" : "draft")
-                    }
-                    label="Published"
-                    className="items-center"
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openEdit(villa)}
-                    iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
-                  >
-                    Edit
-                  </Button>
-                </div>
+                {canManage ? (
+                  <div className="flex items-center justify-between gap-3 border-t border-outline-variant/50 px-5 py-3.5">
+                    <AdminToggle
+                      checked={villa.status === "published"}
+                      disabled={updatingId === villa.id}
+                      onChange={(checked) =>
+                        void setStatus(villa.id, checked ? "published" : "draft")
+                      }
+                      label="Published"
+                      className="items-center"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEdit(villa)}
+                      iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                ) : null}
               </Card>
             ))}
           </div>

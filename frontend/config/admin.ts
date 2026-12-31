@@ -1,11 +1,13 @@
 import { defaultWebsiteConfig } from "./website";
 import type { WebsiteFeatures } from "@/lib/site-config/types";
+import { hasAnyPermission } from "@/lib/auth/permissions";
 
 export type ClientFeatures = WebsiteFeatures;
 
 export type AdminIconName =
   | "dashboard"
   | "calendar"
+  | "calendarRange"
   | "villa"
   | "package"
   | "content"
@@ -38,6 +40,7 @@ export type AdminIconName =
   | "users"
   | "mail"
   | "phone"
+  | "pin"
   | "mapPin"
   | "image"
   | "sparkles"
@@ -50,7 +53,8 @@ export type AdminIconName =
   | "star"
   | "send"
   | "upload"
-  | "refresh";
+  | "refresh"
+  | "user";
 
 export type AdminNavItem = {
   label: string;
@@ -61,6 +65,10 @@ export type AdminNavItem = {
   feature?: keyof ClientFeatures;
   /** Restrict the item to specific roles. Omit to show it to every admin. */
   roles?: readonly string[];
+  /** Show the item only when the user has at least one of these permissions. */
+  anyPermissions?: readonly string[];
+  /** Show a live-ish badge from data fetched when the admin workspace loads. */
+  badge?: "unreadEnquiries" | "pendingBookings";
 };
 
 export type AdminNavGroup = {
@@ -77,12 +85,30 @@ export const adminNavigation: AdminNavGroup[] = [
         href: "/admin",
         icon: "dashboard",
         description: "Workspace summary and recent activity",
+        anyPermissions: ["bookings.view"],
       },
       {
         label: "Bookings",
         href: "/admin/bookings",
         icon: "calendar",
-        description: "Stay, package and event enquiries",
+        description: "Stay, package and event bookings",
+        badge: "pendingBookings",
+        anyPermissions: ["bookings.view"],
+      },
+      {
+        label: "Enquiries",
+        href: "/admin/enquiries",
+        icon: "inbox",
+        description: "Event enquiries awaiting a response",
+        badge: "unreadEnquiries",
+        anyPermissions: ["bookings.view"],
+      },
+      {
+        label: "Calendar",
+        href: "/admin/calendar",
+        icon: "calendarRange",
+        description: "Bookings, enquiries and requested dates on a calendar",
+        anyPermissions: ["bookings.view"],
       },
     ],
   },
@@ -95,6 +121,7 @@ export const adminNavigation: AdminNavGroup[] = [
         icon: "villa",
         description: "Rooms, rates and availability",
         feature: "villas",
+        anyPermissions: ["villas.view"],
       },
       {
         label: "Packages",
@@ -102,12 +129,23 @@ export const adminNavigation: AdminNavGroup[] = [
         icon: "package",
         description: "Offers shown on the client site",
         feature: "packages",
+        anyPermissions: ["packages.view"],
       },
       {
         label: "Content",
         href: "/admin/content",
         icon: "content",
         description: "Sections, gallery, journal and reviews",
+        anyPermissions: [
+          "content.view",
+          "content.publish",
+          "content.events.view",
+          "content.gallery.view",
+          "content.journal.view",
+          "content.reviews.view",
+          "content.newsletter.view",
+          "settings.view",
+        ],
       },
     ],
   },
@@ -115,22 +153,24 @@ export const adminNavigation: AdminNavGroup[] = [
     label: "System",
     items: [
       {
+        label: "Profile",
+        href: "/admin/profile",
+        icon: "user",
+        description: "Your admin account and password",
+      },
+      {
         label: "Team & roles",
         href: "/admin/team",
         icon: "team",
         description: "Admin accounts, roles and permissions",
-      },
-      {
-        label: "2FA security",
-        href: "/admin/2fa",
-        icon: "shield",
-        description: "Two-factor authentication and backup codes",
+        anyPermissions: ["team.view"],
       },
       {
         label: "Settings",
         href: "/admin/settings",
         icon: "settings",
         description: "Client profile, branding and notifications",
+        anyPermissions: ["settings.view"],
       },
     ],
   },
@@ -139,7 +179,9 @@ export const adminNavigation: AdminNavGroup[] = [
 export function getAdminNavigation(
   roles: readonly string[],
   features: WebsiteFeatures = defaultWebsiteConfig.features,
+  permissions: readonly string[] = [],
 ): AdminNavGroup[] {
+  const user = { roles, permissions };
   return adminNavigation
     .map((group) => ({
       ...group,
@@ -148,10 +190,62 @@ export function getAdminNavigation(
         if (item.roles && !item.roles.some((role) => roles.includes(role))) {
           return false;
         }
+        if (
+          item.anyPermissions &&
+          !hasAnyPermission(user, item.anyPermissions)
+        ) {
+          return false;
+        }
         return true;
       }),
     }))
     .filter((group) => group.items.length > 0);
+}
+
+export function canAccessAdminNavItem(
+  user: { roles?: readonly string[]; permissions?: readonly string[] },
+  item: AdminNavItem,
+  features: WebsiteFeatures = defaultWebsiteConfig.features,
+): boolean {
+  if (item.feature && !features[item.feature]) return false;
+  if (item.roles && !item.roles.some((role) => user.roles?.includes(role))) {
+    return false;
+  }
+  if (item.anyPermissions) {
+    return hasAnyPermission(user, item.anyPermissions);
+  }
+  return true;
+}
+
+/** First admin page a user is allowed to open (used after login/forbidden). */
+export function getAdminLandingPath(
+  user: { roles?: readonly string[]; permissions?: readonly string[] },
+  features: WebsiteFeatures = defaultWebsiteConfig.features,
+): string {
+  const groups = getAdminNavigation(
+    user.roles ?? [],
+    features,
+    user.permissions ?? [],
+  );
+  const first = groups
+    .flatMap((group) => group.items)
+    .find((item) => item.href !== "/admin");
+  return first?.href ?? "/admin/profile";
+}
+
+export function canAccessAdminPath(
+  user: { roles?: readonly string[]; permissions?: readonly string[] },
+  pathname: string,
+  features: WebsiteFeatures = defaultWebsiteConfig.features,
+): boolean {
+  if (pathname === "/admin/profile") return true;
+  const item = findAdminNavItem(pathname);
+  if (!item) return true;
+  if (item.href === "/admin") {
+    return canAccessAdminNavItem(user, item, features);
+  }
+  return canAccessAdminNavItem(user, item, features) &&
+    (item.href === pathname || pathname.startsWith(`${item.href}/`));
 }
 
 export function findAdminNavItem(pathname: string): AdminNavItem | undefined {

@@ -50,21 +50,21 @@ export class AdminReviewsController {
   constructor(private readonly reviews: ReviewsService) {}
 
   @Get()
-  @Permissions('content.view')
+  @Permissions('content.reviews.view')
   @ApiOperation({ summary: 'List reviews with moderation filters' })
   list(@Query() query: ListReviewsQueryDto) {
     return this.reviews.listAdmin(query);
   }
 
   @Post()
-  @Permissions('content.publish')
+  @Permissions('content.reviews.create')
   @ApiOperation({ summary: 'Create a review from the admin workspace' })
   create(@Body() dto: CreateReviewDto) {
     return this.reviews.create(dto);
   }
 
   @Patch(':id/status')
-  @Permissions('content.publish')
+  @Permissions('content.reviews.update')
   @ApiOperation({ summary: 'Approve, reject or reset a review' })
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
@@ -74,7 +74,7 @@ export class AdminReviewsController {
   }
 
   @Delete(':id')
-  @Permissions('content.publish')
+  @Permissions('content.reviews.delete')
   @ApiOperation({ summary: 'Delete a review' })
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.reviews.remove(id);

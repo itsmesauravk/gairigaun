@@ -12,6 +12,8 @@ import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { SelectField } from "@/components/ui/SelectField";
 import { TextareaField } from "@/components/ui/TextareaField";
+import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type {
   GalleryCategoryRecord,
@@ -120,6 +122,25 @@ const reviewStatusTone = {
   rejected: "danger",
 } as const;
 
+function gallerySortTime(item: GalleryRecord): number {
+  if (!item.createdAt) return 0;
+  const parsed = Date.parse(item.createdAt);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function sortGalleryItems(items: GalleryRecord[]): GalleryRecord[] {
+  return [...items].sort((left, right) => {
+    const pinnedDelta =
+      Number(Boolean(right.pinned)) - Number(Boolean(left.pinned));
+    if (pinnedDelta !== 0) return pinnedDelta;
+    const timeDelta = gallerySortTime(right) - gallerySortTime(left);
+    if (timeDelta !== 0) return timeDelta;
+    const orderDelta = (left.sortOrder ?? 0) - (right.sortOrder ?? 0);
+    if (orderDelta !== 0) return orderDelta;
+    return left.id.localeCompare(right.id);
+  });
+}
+
 function featureEntries(
   profile: Record<string, unknown>,
   fallbackFeatures: WebsiteConfig["features"],
@@ -133,9 +154,52 @@ function featureEntries(
   return Object.entries(fallbackFeatures);
 }
 
-export function AdminContentView() {
+export function AdminContentView({ currentUser }: { currentUser: AuthUser }) {
   const website = useWebsiteConfig();
-  const [activeTab, setActiveTab] = useState<TabId>("sections");
+
+  const canViewSections = hasPermission(currentUser, "settings.view");
+  const canManageSections = hasPermission(currentUser, "settings.manage");
+
+  const canViewEvents = hasPermission(currentUser, "content.events.view");
+  const canCreateEvent = hasPermission(currentUser, "content.events.create");
+  const canUpdateEvent = hasPermission(currentUser, "content.events.update");
+  const canDeleteEvent = hasPermission(currentUser, "content.events.delete");
+
+  const canViewGallery = hasPermission(currentUser, "content.gallery.view");
+  const canCreateGallery = hasPermission(currentUser, "content.gallery.create");
+  const canUpdateGallery = hasPermission(currentUser, "content.gallery.update");
+  const canDeleteGallery = hasPermission(currentUser, "content.gallery.delete");
+
+  const canViewJournal = hasPermission(currentUser, "content.journal.view");
+  const canCreateJournal = hasPermission(currentUser, "content.journal.create");
+  const canUpdateJournal = hasPermission(currentUser, "content.journal.update");
+  const canDeleteJournal = hasPermission(currentUser, "content.journal.delete");
+
+  const canViewReviews = hasPermission(currentUser, "content.reviews.view");
+  const canCreateReview = hasPermission(currentUser, "content.reviews.create");
+  const canUpdateReview = hasPermission(currentUser, "content.reviews.update");
+  const canDeleteReview = hasPermission(currentUser, "content.reviews.delete");
+
+  const canViewNewsletter = hasPermission(
+    currentUser,
+    "content.newsletter.view",
+  );
+  const canManageNewsletter = hasPermission(
+    currentUser,
+    "content.newsletter.manage",
+  );
+
+  const availableTabs: { id: TabId; label: string }[] = [];
+  if (canViewSections) availableTabs.push({ id: "sections", label: "Page sections" });
+  if (canViewEvents) availableTabs.push({ id: "events", label: "Events" });
+  if (canViewGallery) availableTabs.push({ id: "gallery", label: "Gallery" });
+  if (canViewJournal) availableTabs.push({ id: "journal", label: "Journal" });
+  if (canViewReviews) availableTabs.push({ id: "reviews", label: "Reviews" });
+  if (canViewNewsletter) availableTabs.push({ id: "newsletter", label: "Newsletter" });
+
+  const [activeTab, setActiveTab] = useState<TabId>(
+    () => availableTabs[0]?.id ?? "sections",
+  );
   const [loading, setLoading] = useState(true);
 
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
@@ -188,15 +252,31 @@ export function AdminContentView() {
   useEffect(() => {
     let active = true;
     void Promise.allSettled([
-      adminFetch<SettingsResponse>("settings"),
-      adminFetch<{ events: SiteEventRecord[] }>("events"),
-      adminFetch<{ items: GalleryRecord[] }>("gallery"),
-      adminFetch<{ categories: GalleryCategoryRecord[] }>(
-        "gallery-categories",
-      ),
-      adminFetch<{ posts: JournalRecord[] }>("journal"),
-      adminFetch<{ reviews: ReviewRecord[] }>("reviews?limit=200"),
-      adminFetch<{ subscribers: SubscriberRecord[] }>("newsletter?limit=200"),
+      canViewSections
+        ? adminFetch<SettingsResponse>("settings")
+        : Promise.resolve(null),
+      canViewEvents
+        ? adminFetch<{ events: SiteEventRecord[] }>("events")
+        : Promise.resolve(null),
+      canViewGallery
+        ? adminFetch<{ items: GalleryRecord[] }>("gallery")
+        : Promise.resolve(null),
+      canViewGallery
+        ? adminFetch<{ categories: GalleryCategoryRecord[] }>(
+            "gallery-categories",
+          )
+        : Promise.resolve(null),
+      canViewJournal
+        ? adminFetch<{ posts: JournalRecord[] }>("journal")
+        : Promise.resolve(null),
+      canViewReviews
+        ? adminFetch<{ reviews: ReviewRecord[] }>("reviews?limit=200")
+        : Promise.resolve(null),
+      canViewNewsletter
+        ? adminFetch<{ subscribers: SubscriberRecord[] }>(
+            "newsletter?limit=200",
+          )
+        : Promise.resolve(null),
     ]).then((results) => {
       if (!active) return;
       const [
@@ -209,46 +289,61 @@ export function AdminContentView() {
         subsRes,
       ] = results;
 
-      if (settingsRes.status === "fulfilled") {
+      if (settingsRes.status === "fulfilled" && settingsRes.value) {
         setProfile(settingsRes.value.clientProfile);
         setSections(
           featureEntries(settingsRes.value.clientProfile, website.features),
         );
-      } else {
+      } else if (settingsRes.status === "rejected") {
         toast.error(
           getAdminErrorMessage(settingsRes.reason, "Could not load sections."),
         );
       }
-      if (eventsRes.status === "fulfilled") setEvents(eventsRes.value.events);
-      if (galleryRes.status === "fulfilled") setGallery(galleryRes.value.items);
-      if (categoriesRes.status === "fulfilled") {
+      if (eventsRes.status === "fulfilled" && eventsRes.value) {
+        setEvents(eventsRes.value.events);
+      }
+      if (galleryRes.status === "fulfilled" && galleryRes.value) {
+        setGallery(sortGalleryItems(galleryRes.value.items));
+      }
+      if (categoriesRes.status === "fulfilled" && categoriesRes.value) {
         const nextCategories = categoriesRes.value.categories;
         if (Array.isArray(nextCategories) && nextCategories.length > 0) {
           setGalleryCategories(nextCategories);
         }
       }
-      if (journalRes.status === "fulfilled") setJournal(journalRes.value.posts);
-      if (reviewsRes.status === "fulfilled") {
+      if (journalRes.status === "fulfilled" && journalRes.value) {
+        setJournal(journalRes.value.posts);
+      }
+      if (reviewsRes.status === "fulfilled" && reviewsRes.value) {
         setReviews(reviewsRes.value.reviews);
       }
-      if (subsRes.status === "fulfilled") {
+      if (subsRes.status === "fulfilled" && subsRes.value) {
         setSubscribers(subsRes.value.subscribers);
       }
 
       const failed = results.find((result) => result.status === "rejected");
       if (failed && failed.status === "rejected") {
-        const firstError = getAdminErrorMessage(
-          failed.reason,
-          "Some content could not be loaded.",
+        toast.error(
+          getAdminErrorMessage(
+            failed.reason,
+            "Some content could not be loaded.",
+          ),
         );
-        if (settingsRes.status === "fulfilled") toast.error(firstError);
       }
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [website.features]);
+  }, [
+    website.features,
+    canViewSections,
+    canViewEvents,
+    canViewGallery,
+    canViewJournal,
+    canViewReviews,
+    canViewNewsletter,
+  ]);
 
   const enabledCount = useMemo(
     () => sections.filter(([, enabled]) => enabled).length,
@@ -332,7 +427,7 @@ export function AdminContentView() {
           status: "published",
         }),
       });
-      setGallery((items) => [...items, item]);
+      setGallery((items) => sortGalleryItems([item, ...items]));
       setUploadOpen(false);
       toast.success("Image added to the gallery.");
     } catch (error) {
@@ -381,6 +476,35 @@ export function AdminContentView() {
     } catch (error) {
       toast.error(
         getAdminErrorMessage(error, "Could not update the gallery item status."),
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function setGalleryPinned(id: string, pinned: boolean) {
+    setBusyId(id);
+    try {
+      const updated = await adminFetch<GalleryRecord>(`gallery/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ pinned }),
+      });
+      setGallery((items) =>
+        sortGalleryItems(
+          items.map((item) => (item.id === id ? updated : item)),
+        ),
+      );
+      toast.success(
+        pinned
+          ? "Gallery item pinned to the top."
+          : "Gallery item unpinned.",
+      );
+    } catch (error) {
+      toast.error(
+        getAdminErrorMessage(
+          error,
+          "Could not update the gallery item pin.",
+        ),
       );
     } finally {
       setBusyId(null);
@@ -886,37 +1010,47 @@ export function AdminContentView() {
       align: "right",
       render: (event) => (
         <div className="flex items-center justify-end gap-3">
-          <AdminToggle
-            checked={event.status === "published"}
-            disabled={busyId === event.id}
-            onChange={(checked) =>
-              void setEventStatus(
-                event.id,
-                checked ? "published" : "draft",
-              )
-            }
-            label="Published"
-            className="items-center whitespace-nowrap"
-          />
-          <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => openEventEdit(event)}
-              iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
-            >
-              Edit
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
+          {canUpdateEvent ? (
+            <AdminToggle
+              checked={event.status === "published"}
               disabled={busyId === event.id}
-              onClick={() => void deleteEvent(event.id)}
-              iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
-            >
-              Delete
-            </Button>
-          </div>
+              onChange={(checked) =>
+                void setEventStatus(
+                  event.id,
+                  checked ? "published" : "draft",
+                )
+              }
+              label="Published"
+              className="items-center whitespace-nowrap"
+            />
+          ) : null}
+          {canUpdateEvent || canDeleteEvent ? (
+            <div className="flex gap-1">
+              {canUpdateEvent ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => openEventEdit(event)}
+                  iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
+                >
+                  Edit
+                </Button>
+              ) : null}
+              {canDeleteEvent ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busyId === event.id}
+                  onClick={() => void deleteEvent(event.id)}
+                  iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
+                >
+                  Delete
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <span className="type-body-sm text-outline">—</span>
+          )}
         </div>
       ),
     },
@@ -964,37 +1098,47 @@ export function AdminContentView() {
       align: "right",
       render: (entry) => (
         <div className="flex items-center justify-end gap-3">
-          <AdminToggle
-            checked={entry.status === "published"}
-            disabled={busyId === entry.id}
-            onChange={(checked) =>
-              void setJournalStatus(
-                entry.id,
-                checked ? "published" : "draft",
-              )
-            }
-            label="Published"
-            className="items-center whitespace-nowrap"
-          />
-          <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => openJournalEdit(entry)}
-              iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
-            >
-              Edit
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
+          {canUpdateJournal ? (
+            <AdminToggle
+              checked={entry.status === "published"}
               disabled={busyId === entry.id}
-              onClick={() => void deleteJournal(entry.id)}
-              iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
-            >
-              Delete
-            </Button>
-          </div>
+              onChange={(checked) =>
+                void setJournalStatus(
+                  entry.id,
+                  checked ? "published" : "draft",
+                )
+              }
+              label="Published"
+              className="items-center whitespace-nowrap"
+            />
+          ) : null}
+          {canUpdateJournal || canDeleteJournal ? (
+            <div className="flex gap-1">
+              {canUpdateJournal ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => openJournalEdit(entry)}
+                  iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
+                >
+                  Edit
+                </Button>
+              ) : null}
+              {canDeleteJournal ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busyId === entry.id}
+                  onClick={() => void deleteJournal(entry.id)}
+                  iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
+                >
+                  Delete
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <span className="type-body-sm text-outline">—</span>
+          )}
         </div>
       ),
     },
@@ -1032,43 +1176,53 @@ export function AdminContentView() {
       key: "actions",
       header: "",
       align: "right",
-      render: (item) => (
-        <div className="flex justify-end gap-1">
-          {item.status === "active" ? (
+      render: (item) =>
+        canManageNewsletter ? (
+          <div className="flex justify-end gap-1">
+            {item.status === "active" ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busyId === item.id}
+                onClick={() => void unsubscribeSubscriber(item.id)}
+              >
+                Unsubscribe
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
               disabled={busyId === item.id}
-              onClick={() => void unsubscribeSubscriber(item.id)}
+              onClick={() => void deleteSubscriber(item.id)}
+              iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
             >
-              Unsubscribe
+              Delete
             </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busyId === item.id}
-            onClick={() => void deleteSubscriber(item.id)}
-            iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
-          >
-            Delete
-          </Button>
-        </div>
-      ),
+          </div>
+        ) : (
+          <span className="type-body-sm text-outline">—</span>
+        ),
     },
   ];
 
   return (
     <div className="space-y-5">
       <AdminTabs
-        tabs={[
-          { id: "sections", label: "Page sections", count: sections.length },
-          { id: "events", label: "Events", count: events.length },
-          { id: "gallery", label: "Gallery", count: gallery.length },
-          { id: "journal", label: "Journal", count: journal.length },
-          { id: "reviews", label: "Reviews", count: reviews.length },
-          { id: "newsletter", label: "Newsletter", count: subscribers.length },
-        ]}
+        tabs={availableTabs.map((tab) => ({
+          ...tab,
+          count:
+            tab.id === "sections"
+              ? sections.length
+              : tab.id === "events"
+                ? events.length
+                : tab.id === "gallery"
+                  ? gallery.length
+                  : tab.id === "journal"
+                    ? journal.length
+                    : tab.id === "reviews"
+                      ? reviews.length
+                      : subscribers.length,
+        }))}
         value={activeTab}
         onChange={(id) => setActiveTab(id as TabId)}
         ariaLabel="Content sections"
@@ -1091,14 +1245,16 @@ export function AdminContentView() {
             title="Home page sections"
             description={`${enabledCount} of ${sections.length} sections are enabled for ${website.name}.`}
             action={
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={savingSections}
-                onClick={() => void saveSections()}
-              >
-                {savingSections ? "Saving…" : "Save changes"}
-              </Button>
+              canManageSections ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={savingSections}
+                  onClick={() => void saveSections()}
+                >
+                  {savingSections ? "Saving…" : "Save changes"}
+                </Button>
+              ) : null
             }
             bodyClassName="p-0"
           >
@@ -1107,6 +1263,7 @@ export function AdminContentView() {
                 <li key={key} className="px-5 py-4 md:px-6">
                   <AdminToggle
                     checked={enabled}
+                    disabled={!canManageSections}
                     onChange={(checked) => toggleSection(key, checked)}
                     label={key.charAt(0).toUpperCase() + key.slice(1)}
                     description={
@@ -1129,14 +1286,16 @@ export function AdminContentView() {
               <p className="type-body-sm text-on-surface-variant">
                 Seasonal events and gatherings shown on the client site.
               </p>
-              <Button
-                variant="primary"
-                size="sm"
-                iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-                onClick={openEventCreate}
-              >
-                New event
-              </Button>
+              {canCreateEvent ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+                  onClick={openEventCreate}
+                >
+                  New event
+                </Button>
+              ) : null}
             </div>
             <AdminDataTable
               columns={eventColumns}
@@ -1156,24 +1315,30 @@ export function AdminContentView() {
                 {gallery.length} photos and films in the client gallery.
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  iconLeft={
-                    <AdminIcon name="filter" className="h-3.5 w-3.5" />
-                  }
-                  onClick={() => setCategoriesOpen(true)}
-                >
-                  Manage categories
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  iconLeft={<AdminIcon name="upload" className="h-3.5 w-3.5" />}
-                  onClick={openUpload}
-                >
-                  Upload media
-                </Button>
+                {canUpdateGallery ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    iconLeft={
+                      <AdminIcon name="filter" className="h-3.5 w-3.5" />
+                    }
+                    onClick={() => setCategoriesOpen(true)}
+                  >
+                    Manage categories
+                  </Button>
+                ) : null}
+                {canCreateGallery ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    iconLeft={
+                      <AdminIcon name="upload" className="h-3.5 w-3.5" />
+                    }
+                    onClick={openUpload}
+                  >
+                    Upload media
+                  </Button>
+                ) : null}
               </div>
             </div>
             {gallery.length === 0 ? (
@@ -1183,9 +1348,11 @@ export function AdminContentView() {
                   title="No gallery items yet"
                   description="Upload photos to showcase the property."
                   action={
-                    <Button variant="primary" size="sm" onClick={openUpload}>
-                      Upload media
-                    </Button>
+                    canCreateGallery ? (
+                      <Button variant="primary" size="sm" onClick={openUpload}>
+                        Upload media
+                      </Button>
+                    ) : undefined
                   }
                 />
               </div>
@@ -1210,40 +1377,84 @@ export function AdminContentView() {
                         sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 25vw"
                         className="object-cover"
                       />
-                      <span className="absolute top-2.5 left-2.5">
+                      <span className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
                         <Badge tone="light">
                           {galleryCategoryName(item.category)}
                         </Badge>
+                        {item.pinned ? (
+                          <Badge tone="secondary">
+                            <AdminIcon
+                              name="pin"
+                              className="h-3 w-3"
+                            />
+                            Pinned
+                          </Badge>
+                        ) : null}
                       </span>
                     </div>
                     <div className="p-3.5">
                       <p className="type-body-sm line-clamp-2 text-on-surface">
                         {item.caption}
                       </p>
-                      <div className="mt-3 flex items-center justify-between gap-2">
-                        <AdminToggle
-                          checked={item.status === "published"}
-                          disabled={busyId === item.id}
-                          onChange={(checked) =>
-                            void setGalleryStatus(
-                              item.id,
-                              checked ? "published" : "draft",
-                            )
-                          }
-                          label="Published"
-                          className="items-center"
-                        />
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busyId === item.id}
-                          onClick={() => void deleteGalleryItem(item.id)}
-                          iconLeft={
-                            <AdminIcon name="trash" className="h-3.5 w-3.5" />
-                          }
-                        >
-                          Remove
-                        </Button>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        {canUpdateGallery ? (
+                          <AdminToggle
+                            checked={item.status === "published"}
+                            disabled={busyId === item.id}
+                            onChange={(checked) =>
+                              void setGalleryStatus(
+                                item.id,
+                                checked ? "published" : "draft",
+                              )
+                            }
+                            label="Published"
+                            className="items-center"
+                          />
+                        ) : (
+                          <Badge tone="neutral">
+                            {item.status === "published"
+                              ? "Published"
+                              : "Draft"}
+                          </Badge>
+                        )}
+                        {canUpdateGallery || canDeleteGallery ? (
+                          <div className="flex items-center gap-1">
+                            {canUpdateGallery ? (
+                              <Button
+                                variant={item.pinned ? "secondary" : "ghost"}
+                                size="sm"
+                                disabled={busyId === item.id}
+                                onClick={() =>
+                                  void setGalleryPinned(item.id, !item.pinned)
+                                }
+                                iconLeft={
+                                  <AdminIcon
+                                    name="pin"
+                                    className="h-3.5 w-3.5"
+                                  />
+                                }
+                              >
+                                {item.pinned ? "Unpin" : "Pin"}
+                              </Button>
+                            ) : null}
+                            {canDeleteGallery ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busyId === item.id}
+                                onClick={() => void deleteGalleryItem(item.id)}
+                                iconLeft={
+                                  <AdminIcon
+                                    name="trash"
+                                    className="h-3.5 w-3.5"
+                                  />
+                                }
+                              >
+                                Remove
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   </Card>
@@ -1259,14 +1470,16 @@ export function AdminContentView() {
               <p className="type-body-sm text-on-surface-variant">
                 Stories and guides published on the client site.
               </p>
-              <Button
-                variant="primary"
-                size="sm"
-                iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-                onClick={openJournalCreate}
-              >
-                New story
-              </Button>
+              {canCreateJournal ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+                  onClick={openJournalCreate}
+                >
+                  New story
+                </Button>
+              ) : null}
             </div>
             <AdminDataTable
               columns={journalColumns}
@@ -1285,17 +1498,19 @@ export function AdminContentView() {
               <p className="type-body-sm text-on-surface-variant">
                 Guest stories shown in the reviews section.
               </p>
-              <Button
-                variant="primary"
-                size="sm"
-                iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-                onClick={() => {
-                  setReviewDraft(emptyReviewDraft);
-                  setReviewOpen(true);
-                }}
-              >
-                Add review
-              </Button>
+              {canCreateReview ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    setReviewDraft(emptyReviewDraft);
+                    setReviewOpen(true);
+                  }}
+                >
+                  Add review
+                </Button>
+              ) : null}
             </div>
             {reviews.length === 0 ? (
               <div className="rounded-xs border border-outline-variant/60 bg-surface-lowest">
@@ -1342,43 +1557,50 @@ export function AdminContentView() {
                           </p>
                         ) : null}
                       </div>
-                      <div className="flex flex-wrap gap-1">
-                        {review.status !== "approved" ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busyId === review.id}
-                            onClick={() =>
-                              void updateReviewStatus(review.id, "approved")
-                            }
-                          >
-                            Approve
-                          </Button>
-                        ) : null}
-                        {review.status !== "rejected" ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={busyId === review.id}
-                            onClick={() =>
-                              void updateReviewStatus(review.id, "rejected")
-                            }
-                          >
-                            Reject
-                          </Button>
-                        ) : null}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busyId === review.id}
-                          onClick={() => void deleteReview(review.id)}
-                          iconLeft={
-                            <AdminIcon name="trash" className="h-3.5 w-3.5" />
-                          }
-                        >
-                          Delete
-                        </Button>
-                      </div>
+                      {canUpdateReview || canDeleteReview ? (
+                        <div className="flex flex-wrap gap-1">
+                          {canUpdateReview && review.status !== "approved" ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busyId === review.id}
+                              onClick={() =>
+                                void updateReviewStatus(review.id, "approved")
+                              }
+                            >
+                              Approve
+                            </Button>
+                          ) : null}
+                          {canUpdateReview && review.status !== "rejected" ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={busyId === review.id}
+                              onClick={() =>
+                                void updateReviewStatus(review.id, "rejected")
+                              }
+                            >
+                              Reject
+                            </Button>
+                          ) : null}
+                          {canDeleteReview ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={busyId === review.id}
+                              onClick={() => void deleteReview(review.id)}
+                              iconLeft={
+                                <AdminIcon
+                                  name="trash"
+                                  className="h-3.5 w-3.5"
+                                />
+                              }
+                            >
+                              Delete
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </Card>
                 ))}
@@ -1516,6 +1738,7 @@ export function AdminContentView() {
         }
       >
         <div className="space-y-5">
+          {canUpdateGallery ? (
           <form
             onSubmit={createCategory}
             className="flex flex-wrap items-end gap-3"
@@ -1539,6 +1762,7 @@ export function AdminContentView() {
               {savingCategory ? "Adding…" : "Add category"}
             </Button>
           </form>
+          ) : null}
 
           {galleryCategories.length === 0 ? (
             <AdminEmptyState
@@ -1597,7 +1821,7 @@ export function AdminContentView() {
                         </p>
                       </div>
                     )}
-                    {!editing ? (
+                    {!editing && canUpdateGallery ? (
                       <div className="flex items-center gap-1">
                         <Button
                           variant="ghost"

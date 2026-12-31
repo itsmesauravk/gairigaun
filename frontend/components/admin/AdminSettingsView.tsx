@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { InputField } from "@/components/ui/InputField";
 import { TextareaField } from "@/components/ui/TextareaField";
+import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type { SettingsResponse } from "@/lib/admin/types";
 import {
@@ -268,7 +270,8 @@ const defaultNotifications = Object.fromEntries(
   notificationFields.map((field) => [field.key, field.defaultValue]),
 ) as Record<NotificationKey, boolean>;
 
-export function AdminSettingsView() {
+export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
+  const canManage = hasPermission(currentUser, "settings.manage");
   const website = useWebsiteConfig();
   const fallbackProfile = useMemo<ClientProfile>(
     () => ({
@@ -551,6 +554,15 @@ export function AdminSettingsView() {
         ariaLabel="Settings sections"
       />
 
+      {!canManage ? (
+        <div className="rounded-xs border border-secondary/30 bg-secondary/10 px-4 py-3">
+          <p className="type-body-sm text-on-surface">
+            You can view workspace settings. Saving changes requires the
+            settings.manage permission.
+          </p>
+        </div>
+      ) : null}
+
       {loading ? (
         <div className="flex items-center justify-center gap-2 rounded-xs border border-outline-variant/60 bg-surface-lowest px-6 py-16 text-on-surface-variant">
           <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
@@ -665,7 +677,7 @@ export function AdminSettingsView() {
                     type="submit"
                     variant="primary"
                     size="md"
-                    disabled={savingProfile}
+                    disabled={savingProfile || !canManage}
                   >
                     {savingProfile ? "Saving…" : "Save profile"}
                   </Button>
@@ -684,7 +696,7 @@ export function AdminSettingsView() {
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={savingBranding}
+                      disabled={savingBranding || !canManage}
                       onClick={() => void saveBranding()}
                     >
                       {savingBranding ? "Saving…" : "Save branding"}
@@ -694,6 +706,7 @@ export function AdminSettingsView() {
                   <div className="grid gap-5 sm:grid-cols-2">
                     <AdminImageUpload
                       folder="branding"
+                      disabled={!canManage}
                       label="Primary logo"
                       description="Sidebar and login page."
                       value={logo}
@@ -704,6 +717,7 @@ export function AdminSettingsView() {
                     />
                     <AdminImageUpload
                       folder="branding"
+                      disabled={!canManage}
                       label="Compact mark"
                       description="Mobile topbar and compact spaces."
                       value={logoMark}
@@ -768,7 +782,7 @@ export function AdminSettingsView() {
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={savingEventsCopy}
+                    disabled={savingEventsCopy || !canManage}
                     onClick={() => void saveEventsCopy()}
                   >
                     {savingEventsCopy ? "Saving…" : "Save events text"}
@@ -833,7 +847,7 @@ export function AdminSettingsView() {
                 <Button
                   variant="primary"
                   size="md"
-                  disabled={savingEventsCopy}
+                  disabled={savingEventsCopy || !canManage}
                   onClick={() => void saveEventsCopy()}
                 >
                   {savingEventsCopy ? "Saving…" : "Save events text"}
@@ -850,7 +864,7 @@ export function AdminSettingsView() {
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={savingNotifications}
+                  disabled={savingNotifications || !canManage}
                   onClick={() => void saveNotifications()}
                 >
                   {savingNotifications ? "Saving…" : "Save changes"}
@@ -863,6 +877,7 @@ export function AdminSettingsView() {
                   <li key={item.id} className="px-5 py-4 md:px-6">
                     <AdminToggle
                       checked={notifications[item.key]}
+                      disabled={!canManage}
                       onChange={(checked) =>
                         toggleNotification(item.key, checked)
                       }

@@ -10,7 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Reveal } from "@/components/ui/Reveal";
 import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { PlayIcon, VolumeIcon } from "@/components/ui/icons";
+import { ArrowRightIcon, PlayIcon, VolumeIcon } from "@/components/ui/icons";
 import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
 import {
@@ -28,7 +28,13 @@ const aspectClasses: Record<NonNullable<GalleryItem["span"]> | "default", string
   default: "aspect-[5/4]",
 };
 
-export function Gallery() {
+export function Gallery({
+  showViewMore = true,
+  maxItems,
+}: {
+  showViewMore?: boolean;
+  maxItems?: number;
+}) {
   const website = useWebsiteConfig();
   const [items, setItems] = useState<GalleryItem[]>(fallbackGalleryItems);
   const [categories, setCategories] = useState<GalleryCategoryOption[]>(
@@ -97,9 +103,18 @@ export function Gallery() {
     [items, activeFilter],
   );
 
+  const displayedItems = useMemo(
+    () =>
+      maxItems && visibleItems.length > maxItems
+        ? visibleItems.slice(0, maxItems)
+        : visibleItems,
+    [visibleItems, maxItems],
+  );
+  const hasMoreItems = displayedItems.length < visibleItems.length;
+
   const photoItems = useMemo(
-    () => visibleItems.filter((item) => !item.videoSrc),
-    [visibleItems],
+    () => displayedItems.filter((item) => !item.videoSrc),
+    [displayedItems],
   );
 
   const slides = useMemo(
@@ -182,7 +197,7 @@ export function Gallery() {
       {visibleItems.length > 0 ? (
         <Reveal className="mt-10">
           <div className="columns-2 gap-3 md:gap-4 lg:columns-3">
-            {visibleItems.map((item) => {
+            {displayedItems.map((item) => {
               const isVideo = Boolean(item.videoSrc);
               const aspect =
                 isVideo || item.category === "video"
@@ -223,7 +238,7 @@ export function Gallery() {
                     </span>
                   ) : null}
 
-                  <span className="absolute top-3 left-3">
+                  <span className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                     <Badge
                       tone="light"
                       className={
@@ -241,6 +256,14 @@ export function Gallery() {
                         categoryName(item.category)
                       )}
                     </Badge>
+                    {item.pinned ? (
+                      <Badge
+                        tone="light"
+                        className="bg-secondary/90 text-on-secondary backdrop-blur-sm"
+                      >
+                        Pinned
+                      </Badge>
+                    ) : null}
                   </span>
 
                   <span className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3.5 md:p-4">
@@ -275,7 +298,23 @@ export function Gallery() {
       <p className="type-body-sm mt-6 text-on-surface-variant">
         Tap any frame to open it larger — films open with sound controls in the
         viewer.
+        {hasMoreItems
+          ? ` Showing ${displayedItems.length} of ${visibleItems.length}.`
+          : ""}
       </p>
+
+      {showViewMore ? (
+        <div className="mt-8 flex justify-center">
+          <Button
+            href="/gallery"
+            variant="outline"
+            size="md"
+            iconRight={<ArrowRightIcon className="h-4 w-4" />}
+          >
+            {hasMoreItems ? "Show more" : "View more"}
+          </Button>
+        </div>
+      ) : null}
 
       <Lightbox
         open={lightboxIndex >= 0}

@@ -89,6 +89,7 @@ export interface BookingRow extends QueryResultRow {
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   interest: string | null;
   notes: string | null;
+  admin_notes: string | null;
   source: string;
   created_at: Date;
   updated_at: Date;
@@ -115,6 +116,7 @@ export function mapBooking(row: BookingRow) {
     status: row.status,
     interest: row.interest ?? undefined,
     notes: row.notes ?? undefined,
+    adminNotes: row.admin_notes ?? undefined,
     source: row.source,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),
@@ -183,6 +185,7 @@ export interface GalleryRow extends QueryResultRow {
   video_src: string | null;
   poster: string | null;
   status: 'published' | 'draft';
+  pinned: boolean;
   sort_order: number;
   created_at: Date;
   updated_at: Date;
@@ -199,6 +202,7 @@ export function mapGalleryItem(row: GalleryRow) {
     videoSrc: row.video_src ?? undefined,
     poster: row.poster ?? undefined,
     status: row.status,
+    pinned: row.pinned ?? false,
     sortOrder: row.sort_order,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),

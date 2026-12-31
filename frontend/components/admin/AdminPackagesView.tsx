@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/Card";
 import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { TextareaField } from "@/components/ui/TextareaField";
+import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type { PackageRecord } from "@/lib/admin/types";
 import { formatNpr } from "@/lib/format";
@@ -64,7 +66,8 @@ function toDraft(pkg: PackageRecord): PackageDraft {
   };
 }
 
-export function AdminPackagesView() {
+export function AdminPackagesView({ currentUser }: { currentUser: AuthUser }) {
+  const canManage = hasPermission(currentUser, "packages.manage");
   const [packages, setPackages] = useState<PackageRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -291,25 +294,28 @@ export function AdminPackagesView() {
       key: "actions",
       header: "Actions",
       align: "right",
-      render: (pkg) => (
-        <div className="flex items-center justify-end gap-3">
-          <AdminToggle
-            checked={pkg.active}
-            disabled={updatingId === pkg.id}
-            onChange={(checked) => void toggleActive(pkg.id, checked)}
-            label="Visible"
-            className="items-center whitespace-nowrap"
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => openEdit(pkg)}
-            iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
-          >
-            Edit
-          </Button>
-        </div>
-      ),
+      render: (pkg) =>
+        canManage ? (
+          <div className="flex items-center justify-end gap-3">
+            <AdminToggle
+              checked={pkg.active}
+              disabled={updatingId === pkg.id}
+              onChange={(checked) => void toggleActive(pkg.id, checked)}
+              label="Visible"
+              className="items-center whitespace-nowrap"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openEdit(pkg)}
+              iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
+            >
+              Edit
+            </Button>
+          </div>
+        ) : (
+          <span className="type-body-sm text-outline">—</span>
+        ),
     },
   ];
 
@@ -335,14 +341,16 @@ export function AdminPackagesView() {
         />
         <div className="flex flex-wrap items-center gap-2">
           <AdminViewToggle value={view} onChange={setView} />
-          <Button
-            variant="primary"
-            size="sm"
-            iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-            onClick={openCreate}
-          >
-            Add package
-          </Button>
+          {canManage ? (
+            <Button
+              variant="primary"
+              size="sm"
+              iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+              onClick={openCreate}
+            >
+              Add package
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -376,9 +384,11 @@ export function AdminPackagesView() {
               title="No packages match your filters"
               description="Try a different tab or search term, or add a new package."
               action={
-                <Button variant="primary" size="sm" onClick={openCreate}>
-                  Add package
-                </Button>
+                canManage ? (
+                  <Button variant="primary" size="sm" onClick={openCreate}>
+                    Add package
+                  </Button>
+                ) : undefined
               }
             />
           </div>
@@ -452,23 +462,25 @@ export function AdminPackagesView() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 border-t border-outline-variant/50 px-5 py-3.5">
-                  <AdminToggle
-                    checked={pkg.active}
-                    disabled={updatingId === pkg.id}
-                    onChange={(checked) => void toggleActive(pkg.id, checked)}
-                    label="Visible"
-                    className="items-center"
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openEdit(pkg)}
-                    iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
-                  >
-                    Edit
-                  </Button>
-                </div>
+                {canManage ? (
+                  <div className="flex items-center justify-between gap-3 border-t border-outline-variant/50 px-5 py-3.5">
+                    <AdminToggle
+                      checked={pkg.active}
+                      disabled={updatingId === pkg.id}
+                      onChange={(checked) => void toggleActive(pkg.id, checked)}
+                      label="Visible"
+                      className="items-center"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEdit(pkg)}
+                      iconLeft={<AdminIcon name="edit" className="h-3.5 w-3.5" />}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                ) : null}
               </Card>
             ))}
           </div>

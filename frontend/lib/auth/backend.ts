@@ -25,6 +25,24 @@ export type AuthSession = AuthTokens & {
   user: AuthUser;
 };
 
+export type LoginChallenge = {
+  requiresOtp: true;
+  challengeToken: string;
+  expiresIn: number;
+};
+
+export type LoginResponse = AuthSession | LoginChallenge;
+
+export function isLoginChallenge(
+  response: LoginResponse,
+): response is LoginChallenge {
+  return (
+    "requiresOtp" in response &&
+    response.requiresOtp === true &&
+    typeof response.challengeToken === "string"
+  );
+}
+
 export type BackendResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; message: string };
@@ -73,11 +91,33 @@ function serviceUnavailable(error: unknown): BackendResult<never> {
 export async function loginWithBackend(
   email: string,
   password: string,
-): Promise<BackendResult<AuthSession>> {
+): Promise<BackendResult<LoginResponse>> {
   try {
     const response = await backendFetch("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        message: await readErrorMessage(response),
+      };
+    }
+    return { ok: true, data: (await response.json()) as LoginResponse };
+  } catch (error) {
+    return serviceUnavailable(error);
+  }
+}
+
+export async function verifyOtpWithBackend(
+  challengeToken: string,
+  code: string,
+): Promise<BackendResult<AuthSession>> {
+  try {
+    const response = await backendFetch("/api/auth/verify-otp", {
+      method: "POST",
+      body: JSON.stringify({ challengeToken, code }),
     });
     if (!response.ok) {
       return {

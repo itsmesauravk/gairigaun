@@ -11,10 +11,20 @@ import { AdminQuickSearch } from "./AdminQuickSearch";
 type AdminTopbarProps = {
   pathname: string;
   roles: readonly string[];
+  permissions?: readonly string[];
+  pendingBookings?: number;
+  pendingEnquiries?: number;
   onOpenMenu: () => void;
 };
 
-export function AdminTopbar({ pathname, roles, onOpenMenu }: AdminTopbarProps) {
+export function AdminTopbar({
+  pathname,
+  roles,
+  permissions = [],
+  pendingBookings = 0,
+  pendingEnquiries = 0,
+  onOpenMenu,
+}: AdminTopbarProps) {
   const website = useWebsiteConfig();
   const current = findAdminNavItem(pathname);
 
@@ -67,9 +77,13 @@ export function AdminTopbar({ pathname, roles, onOpenMenu }: AdminTopbarProps) {
         <div className="flex items-center gap-1.5 sm:gap-2">
           <AdminQuickSearch
             roles={roles}
+            permissions={permissions}
             className="hidden w-56 md:block"
           />
-          <AdminNotifications />
+          <AdminNotifications
+            pendingBookings={pendingBookings}
+            pendingEnquiries={pendingEnquiries}
+          />
           <span
             aria-hidden
             className="mx-1 hidden h-6 w-px bg-outline-variant/60 sm:block"

@@ -33,13 +33,14 @@ export const defaultWebsiteConfig: WebsiteConfig = {
   },
   navigation: {
     links: [
-      { label: "Villas", href: "#villas", feature: "villas" },
-      { label: "Packages", href: "#packages", feature: "packages" },
-      { label: "Events", href: "#events", feature: "events" },
-      { label: "Gallery", href: "#gallery", feature: "gallery" },
-      { label: "Journal", href: "#journal", feature: "journal" },
-      { label: "Reviews", href: "#reviews", feature: "reviews" },
-      { label: "Visit", href: "#visit", feature: "visit" },
+      { label: "Villas", href: "/villas", feature: "villas" },
+      { label: "Packages & Offers", href: "/packages", feature: "packages" },
+      { label: "Events", href: "/events", feature: "events" },
+      { label: "Gallery", href: "/gallery", feature: "gallery" },
+      { label: "Journal", href: "/journal", feature: "journal" },
+      { label: "About", href: "/about" },
+      { label: "Reviews", href: "/#reviews", feature: "reviews" },
+      { label: "Visit", href: "/#visit", feature: "visit" },
     ],
   },
   footer: {

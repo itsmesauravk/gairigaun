@@ -18,6 +18,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import {
+  ArrowRightIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -42,7 +43,11 @@ type EventRange = "7d" | "1m" | "3m";
 
 const fallbackInitialDate = fallbackEvents[0]?.date;
 
-export function Events() {
+export function Events({
+  showViewMore = true,
+}: {
+  showViewMore?: boolean;
+}) {
   const website = useWebsiteConfig();
   const copy = website.sections.events;
   const [todayIso, setTodayIso] = useState<string | null>(null);
@@ -394,8 +399,9 @@ export function Events() {
                 return (
                   <article
                     key={event.id}
+                    id={`event-${event.id}`}
                     className={cn(
-                      "rounded-xs border bg-surface-lowest p-5 transition-all duration-200 sm:p-6",
+                      "scroll-mt-28 rounded-xs border bg-surface-lowest p-5 transition-all duration-200 sm:p-6",
                       selected
                         ? "border-primary/50 shadow-soft"
                         : "border-outline-variant/60 hover:border-primary/35",
@@ -489,6 +495,19 @@ export function Events() {
           )}
         </Reveal>
       </div>
+
+      {showViewMore ? (
+        <Reveal className="mt-10 flex justify-center">
+          <Button
+            href="/events"
+            variant="outline"
+            size="md"
+            iconRight={<ArrowRightIcon className="h-4 w-4" />}
+          >
+            View more
+          </Button>
+        </Reveal>
+      ) : null}
 
       <Reveal className="mt-10">
         <EventEnquiryForm key={prefill?.nonce ?? 0} prefill={prefill} />

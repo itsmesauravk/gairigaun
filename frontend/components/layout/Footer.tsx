@@ -87,12 +87,12 @@ export function Footer() {
                 </button>
               </li>
               <li>
-                <a href="#packages" className={linkClass}>
+                <a href="/packages" className={linkClass}>
                   Explore packages
                 </a>
               </li>
               <li>
-                <a href="#events" className={linkClass}>
+                <a href="/events" className={linkClass}>
                   Plan an event
                 </a>
               </li>

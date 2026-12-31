@@ -242,6 +242,7 @@ export type GalleryItem = {
   span?: "wide" | "tall";
   videoSrc?: string;
   poster?: string;
+  pinned?: boolean;
 };
 
 export const galleryItems: GalleryItem[] = [

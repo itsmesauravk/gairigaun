@@ -27,11 +27,16 @@ export type BookingMixPoint = {
 };
 
 const tooltipStyle = {
-  background: "var(--surface-lowest)",
+  backgroundColor: "var(--surface-container-lowest)",
   border: "1px solid var(--outline-variant)",
   borderRadius: "2px",
+  boxShadow: "var(--shadow-soft)",
   fontSize: "12px",
   fontFamily: "var(--font-sans)",
+  color: "var(--on-surface)",
+};
+
+const itemStyle = {
   color: "var(--on-surface)",
 };
 
@@ -40,6 +45,11 @@ const labelStyle = {
   fontSize: "11px",
   textTransform: "uppercase" as const,
   letterSpacing: "0.08em",
+};
+
+const cursorStyle = {
+  fill: "var(--surface-container-low)",
+  fillOpacity: 0.7,
 };
 
 const axisTick = {
@@ -82,9 +92,11 @@ export function AdminBookingTrendChart({
             allowDecimals={false}
           />
           <Tooltip
-            cursor={{ fill: "var(--surface-low)" }}
+            cursor={cursorStyle}
             contentStyle={tooltipStyle}
+            itemStyle={itemStyle}
             labelStyle={labelStyle}
+            wrapperStyle={{ outline: "none", zIndex: 20 }}
           />
           <Legend
             iconType="circle"
@@ -141,7 +153,12 @@ export function AdminBookingMixChart({ data }: { data: BookingMixPoint[] }) {
                 />
               ))}
             </Pie>
-            <Tooltip contentStyle={tooltipStyle} labelStyle={labelStyle} />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              itemStyle={itemStyle}
+              labelStyle={labelStyle}
+              wrapperStyle={{ outline: "none", zIndex: 20 }}
+            />
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">

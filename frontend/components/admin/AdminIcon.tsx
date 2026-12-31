@@ -3,6 +3,7 @@ import {
   Bell,
   BookOpen,
   CalendarDays,
+  CalendarRange,
   Check,
   ChevronDown,
   ChevronRight,
@@ -28,6 +29,7 @@ import {
   Palette,
   Pencil,
   Phone,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -39,6 +41,7 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  User,
   Users,
   Wallet,
   X,
@@ -50,6 +53,7 @@ import type { AdminIconName } from "@/config/admin";
 const iconMap: Record<AdminIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
   calendar: CalendarDays,
+  calendarRange: CalendarRange,
   villa: House,
   package: Package,
   content: FileText,
@@ -82,6 +86,7 @@ const iconMap: Record<AdminIconName, LucideIcon> = {
   users: Users,
   mail: Mail,
   phone: Phone,
+  pin: Pin,
   mapPin: MapPin,
   image: ImageIcon,
   sparkles: Sparkles,
@@ -95,6 +100,7 @@ const iconMap: Record<AdminIconName, LucideIcon> = {
   send: Send,
   upload: Upload,
   refresh: RefreshCw,
+  user: User,
 };
 
 type AdminIconProps = LucideProps & {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type { Booking } from "@/lib/admin/types";
 import { formatIsoDate, formatNpr } from "@/lib/format";
@@ -29,6 +30,7 @@ type DashboardResponse = {
   stats: {
     bookingsThisMonth: number;
     pendingEnquiries: number;
+    pendingEventEnquiries?: number;
     activePackages: number;
     publishedVillas: number;
   };
@@ -131,6 +133,7 @@ const emptyDashboard: DashboardResponse = {
   stats: {
     bookingsThisMonth: 0,
     pendingEnquiries: 0,
+    pendingEventEnquiries: 0,
     activePackages: 0,
     publishedVillas: 0,
   },
@@ -138,6 +141,23 @@ const emptyDashboard: DashboardResponse = {
   bookingMix: [],
   recentBookings: [],
 };
+
+function hasAnyContentPermission(user: AuthUser): boolean {
+  return [
+    "content.view",
+    "content.publish",
+    "content.events.view",
+    "content.events.create",
+    "content.gallery.view",
+    "content.gallery.create",
+    "content.journal.view",
+    "content.journal.create",
+    "content.reviews.view",
+    "content.reviews.create",
+    "content.newsletter.view",
+    "settings.view",
+  ].some((permission) => hasPermission(user, permission));
+}
 
 export function AdminOverview({ user }: { user: AuthUser }) {
   const website = useWebsiteConfig();
@@ -148,6 +168,17 @@ export function AdminOverview({ user }: { user: AuthUser }) {
     features: website.features,
   });
   const [loading, setLoading] = useState(true);
+  const canViewBookings = hasPermission(user, "bookings.view");
+  const canManagePackages = hasPermission(user, "packages.manage");
+  const canManageContent = hasAnyContentPermission(user);
+  const canManageTeam = hasPermission(user, "team.manage");
+  const visibleQuickActions = quickActions.filter((action) => {
+    if (action.href === "/admin/bookings") return canViewBookings;
+    if (action.href === "/admin/packages") return canManagePackages;
+    if (action.href === "/admin/content") return canManageContent;
+    if (action.href === "/admin/team") return canManageTeam;
+    return true;
+  });
 
   useEffect(() => {
     let active = true;
@@ -218,18 +249,22 @@ export function AdminOverview({ user }: { user: AuthUser }) {
         description={`Here's what's happening across ${profile.displayName ?? website.name} today.`}
         actions={
           <>
-            <Link
-              href="/admin/bookings"
-              className={buttonStyles({ variant: "outline", size: "sm" })}
-            >
-              View bookings
-            </Link>
-            <Link
-              href="/admin/packages"
-              className={buttonStyles({ variant: "primary", size: "sm" })}
-            >
-              Manage packages
-            </Link>
+            {canViewBookings ? (
+              <Link
+                href="/admin/bookings"
+                className={buttonStyles({ variant: "outline", size: "sm" })}
+              >
+                View bookings
+              </Link>
+            ) : null}
+            {canManagePackages ? (
+              <Link
+                href="/admin/packages"
+                className={buttonStyles({ variant: "primary", size: "sm" })}
+              >
+                Manage packages
+              </Link>
+            ) : null}
           </>
         }
       />
@@ -318,7 +353,7 @@ export function AdminOverview({ user }: { user: AuthUser }) {
             bodyClassName="p-2"
           >
             <ul className="space-y-0.5">
-              {quickActions.map((action) => (
+              {visibleQuickActions.map((action) => (
                 <li key={action.href}>
                   <Link
                     href={action.href}

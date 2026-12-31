@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -128,6 +129,13 @@ export class CreateGalleryItemDto {
   @IsOptional()
   @IsIn(CONTENT_STATUSES)
   status?: (typeof CONTENT_STATUSES)[number];
+
+  @ApiPropertyOptional({
+    description: 'Pinned items appear first in the admin and public gallery.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  pinned?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()

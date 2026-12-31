@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
@@ -9,7 +10,13 @@ import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { SelectField } from "@/components/ui/SelectField";
 import { TextareaField } from "@/components/ui/TextareaField";
+import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
+import {
+  getBookingPublicLink,
+  getEnquiryPublicLink,
+} from "@/lib/admin/booking-links";
 import type {
   Booking,
   BookingStatus,
@@ -26,6 +33,7 @@ import {
 } from "@/lib/content";
 import { formatIsoDate, formatNpr } from "@/lib/format";
 import { AdminAvatar } from "./AdminAvatar";
+import { AdminBookingsCalendar } from "./AdminBookingsCalendar";
 import { AdminDataTable, type AdminColumn } from "./AdminDataTable";
 import { AdminEmptyState } from "./AdminEmptyState";
 import { AdminIcon } from "./AdminIcon";
@@ -35,7 +43,11 @@ import { AdminTabs } from "./AdminTabs";
 
 type TabId = "all" | BookingStatus;
 type TypeFilter = "all" | Booking["type"];
-type SectionId = "bookings" | "enquiries" | "payments";
+export type BookingsSectionId =
+  | "bookings"
+  | "enquiries"
+  | "payments"
+  | "calendar";
 
 const tabs: { id: TabId; label: string }[] = [
   { id: "all", label: "All" },
@@ -64,6 +76,7 @@ const emptyForm = {
   guests: 2,
   amount: 0,
   notes: "",
+  adminNotes: "",
 };
 
 function escapeCsv(value: unknown): string {
@@ -84,8 +97,19 @@ function downloadCsv(filename: string, rows: (string | number)[][]) {
   URL.revokeObjectURL(url);
 }
 
-export function AdminBookingsView() {
-  const [section, setSection] = useState<SectionId>("bookings");
+export function AdminBookingsView({
+  currentUser,
+  lockedSection,
+}: {
+  currentUser: AuthUser;
+  lockedSection?: BookingsSectionId;
+}) {
+  const canCreateBooking = hasPermission(currentUser, "bookings.create");
+  const canUpdateBookings = hasPermission(currentUser, "bookings.update");
+  const canCancelBookings = hasPermission(currentUser, "bookings.cancel");
+  const [section, setSection] = useState<BookingsSectionId>(
+    lockedSection ?? "bookings",
+  );
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [bookingsTotal, setBookingsTotal] = useState(0);
@@ -95,6 +119,8 @@ export function AdminBookingsView() {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [selected, setSelected] = useState<Booking | null>(null);
+  const [adminNotesDraft, setAdminNotesDraft] = useState("");
+  const [savingAdminNotes, setSavingAdminNotes] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [creating, setCreating] = useState(false);
@@ -111,14 +137,17 @@ export function AdminBookingsView() {
   );
 
   const [enquiries, setEnquiries] = useState<EventEnquiryRecord[]>([]);
-  const [loadingEnquiries, setLoadingEnquiries] = useState(false);
+  const [loadingEnquiries, setLoadingEnquiries] = useState(true);
   const [enquiriesError, setEnquiriesError] = useState<string | null>(null);
   const [updatingEnquiryId, setUpdatingEnquiryId] = useState<string | null>(
     null,
   );
+  const [selectedEnquiry, setSelectedEnquiry] =
+    useState<EventEnquiryRecord | null>(null);
 
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [loadingPayments, setLoadingPayments] = useState(false);
+  const [paymentsTotal, setPaymentsTotal] = useState(0);
+  const [loadingPayments, setLoadingPayments] = useState(true);
   const [paymentsError, setPaymentsError] = useState<string | null>(null);
 
   async function fetchBookings() {
@@ -145,25 +174,19 @@ export function AdminBookingsView() {
   }
 
   function handleSectionChange(id: string) {
-    const next = id as SectionId;
+    const next = id as BookingsSectionId;
     setSection(next);
-    if (next === "enquiries" && enquiries.length === 0 && !enquiriesError) {
-      void loadEnquiries();
-    }
-    if (next === "payments" && payments.length === 0 && !paymentsError) {
-      void loadPayments();
-    }
+    if (next === "enquiries") void loadEnquiries();
+    if (next === "payments") void loadPayments();
   }
-
-
 
   async function loadEnquiries() {
     setLoadingEnquiries(true);
     setEnquiriesError(null);
     try {
-      const data = await adminFetch<{ enquiries: EventEnquiryRecord[] }>(
-        "event-enquiries?limit=200",
-      );
+      const data = await adminFetch<{
+        enquiries: EventEnquiryRecord[];
+      }>("event-enquiries?limit=200");
       setEnquiries(data.enquiries);
     } catch (error) {
       const message = getAdminErrorMessage(
@@ -181,10 +204,12 @@ export function AdminBookingsView() {
     setLoadingPayments(true);
     setPaymentsError(null);
     try {
-      const data = await adminFetch<{ payments: PaymentRecord[] }>(
-        "payments?limit=200",
-      );
+      const data = await adminFetch<{
+        payments: PaymentRecord[];
+        total?: number;
+      }>("payments?limit=200");
       setPayments(data.payments);
+      setPaymentsTotal(data.total ?? data.payments.length);
     } catch (error) {
       const message = getAdminErrorMessage(error, "Could not load payments.");
       setPaymentsError(message);
@@ -211,44 +236,48 @@ export function AdminBookingsView() {
       .finally(() => {
         if (active) setLoadingBookings(false);
       });
-    void Promise.allSettled([
-      adminFetch<VillaRecord[]>("villas"),
-      adminFetch<{ packages: PackageRecord[] }>("packages"),
-      adminFetch<{ events: SiteEventRecord[] }>("events"),
-    ]).then(([villasResult, packagesResult, eventsResult]) => {
-      if (!active) return;
-      if (villasResult.status === "fulfilled" && villasResult.value.length) {
-        setVillaOptions(
-          villasResult.value
-            .filter((item) => item.status === "published")
-            .map((item) => ({ id: item.id, name: item.name })),
-        );
-      }
-      if (
-        packagesResult.status === "fulfilled" &&
-        packagesResult.value.packages.length
-      ) {
-        setPackageOptions(
-          packagesResult.value.packages
-            .filter((item) => item.active)
-            .map((item) => ({ id: item.id, name: item.name })),
-        );
-      }
-      if (
-        eventsResult.status === "fulfilled" &&
-        eventsResult.value.events.length
-      ) {
-        setEventOptions(
-          eventsResult.value.events
-            .filter((item) => item.status === "published")
-            .map((item) => ({ id: item.id, name: item.title })),
-        );
-      }
-    });
+    void loadEnquiries();
+    if (lockedSection !== "calendar") {
+      void loadPayments();
+      void Promise.allSettled([
+        adminFetch<VillaRecord[]>("villas"),
+        adminFetch<{ packages: PackageRecord[] }>("packages"),
+        adminFetch<{ events: SiteEventRecord[] }>("events"),
+      ]).then(([villasResult, packagesResult, eventsResult]) => {
+        if (!active) return;
+        if (villasResult.status === "fulfilled" && villasResult.value.length) {
+          setVillaOptions(
+            villasResult.value
+              .filter((item) => item.status === "published")
+              .map((item) => ({ id: item.id, name: item.name })),
+          );
+        }
+        if (
+          packagesResult.status === "fulfilled" &&
+          packagesResult.value.packages.length
+        ) {
+          setPackageOptions(
+            packagesResult.value.packages
+              .filter((item) => item.active)
+              .map((item) => ({ id: item.id, name: item.name })),
+          );
+        }
+        if (
+          eventsResult.status === "fulfilled" &&
+          eventsResult.value.events.length
+        ) {
+          setEventOptions(
+            eventsResult.value.events
+              .filter((item) => item.status === "published")
+              .map((item) => ({ id: item.id, name: item.title })),
+          );
+        }
+      });
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [lockedSection]);
 
   const counts = useMemo(() => {
     const result: Record<TabId, number> = {
@@ -297,6 +326,34 @@ export function AdminBookingsView() {
       item: villaOptions[0]?.name ?? "",
     });
     setNewOpen(true);
+  }
+
+  function openBooking(booking: Booking) {
+    setAdminNotesDraft(booking.adminNotes ?? "");
+    setSelected(booking);
+  }
+
+  async function saveAdminNotes() {
+    if (!selected) return;
+    setSavingAdminNotes(true);
+    try {
+      const updated = await adminFetch<Booking>(`bookings/${selected.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ adminNotes: adminNotesDraft.trim() }),
+      });
+      setBookings((items) =>
+        items.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setSelected(updated);
+      setAdminNotesDraft(updated.adminNotes ?? "");
+      toast.success("Admin notes saved.");
+    } catch (error) {
+      toast.error(
+        getAdminErrorMessage(error, "Could not save the admin notes."),
+      );
+    } finally {
+      setSavingAdminNotes(false);
+    }
   }
 
   async function updateBookingStatus(id: string, status: BookingStatus) {
@@ -374,6 +431,7 @@ export function AdminBookingsView() {
           guests: Math.max(1, Math.round(Number(form.guests) || 1)),
           amount: Math.max(0, Math.round(Number(form.amount) || 0)),
           notes: form.notes.trim() || undefined,
+          adminNotes: form.adminNotes.trim() || undefined,
           ...(form.type === "stay" && matched ? { villaId: matched.id } : {}),
           ...(form.type === "package" && matched
             ? { packageId: matched.id }
@@ -409,6 +467,9 @@ export function AdminBookingsView() {
       setEnquiries((items) =>
         items.map((item) => (item.id === id ? updated : item)),
       );
+      setSelectedEnquiry((current) =>
+        current && current.id === id ? updated : current,
+      );
       toast.success(`Enquiry marked as ${status}.`);
     } catch (error) {
       toast.error(
@@ -441,6 +502,7 @@ export function AdminBookingsView() {
           "Deposit",
           "Paid",
           "Status",
+          "Admin notes",
           "Created",
         ],
         ...filtered.map((booking) => [
@@ -457,6 +519,7 @@ export function AdminBookingsView() {
           booking.deposit ?? 0,
           booking.amountPaid ?? 0,
           booking.status,
+          booking.adminNotes ?? "",
           booking.createdAt,
         ]),
       ],
@@ -500,6 +563,11 @@ export function AdminBookingsView() {
             {booking.type} · {booking.guests} guest
             {booking.guests === 1 ? "" : "s"}
           </p>
+          {booking.adminNotes ? (
+            <p className="type-label-sm mt-1 uppercase text-secondary">
+              Admin note added
+            </p>
+          ) : null}
         </div>
       ),
     },
@@ -536,7 +604,7 @@ export function AdminBookingsView() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setSelected(booking)}
+          onClick={() => openBooking(booking)}
           iconLeft={<AdminIcon name="eye" className="h-3.5 w-3.5" />}
         >
           View
@@ -602,8 +670,16 @@ export function AdminBookingsView() {
       header: "",
       align: "right",
       render: (enquiry) => (
-        <div className="flex justify-end gap-1">
-          {enquiry.status === "pending" ? (
+        <div className="flex flex-wrap justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setSelectedEnquiry(enquiry)}
+            iconLeft={<AdminIcon name="eye" className="h-3.5 w-3.5" />}
+          >
+            View
+          </Button>
+          {canUpdateBookings && enquiry.status === "pending" ? (
             <Button
               variant="outline"
               size="sm"
@@ -613,7 +689,7 @@ export function AdminBookingsView() {
               Mark contacted
             </Button>
           ) : null}
-          {enquiry.status !== "closed" ? (
+          {canUpdateBookings && enquiry.status !== "closed" ? (
             <Button
               variant="ghost"
               size="sm"
@@ -706,17 +782,22 @@ export function AdminBookingsView() {
 
   return (
     <div className="space-y-5">
-      <AdminTabs
-        variant="pill"
-        tabs={[
-          { id: "bookings", label: "Bookings", count: bookingsTotal },
-          { id: "enquiries", label: "Event enquiries", count: enquiries.length },
-          { id: "payments", label: "Payments", count: payments.length },
-        ]}
-        value={section}
-        onChange={handleSectionChange}
-        ariaLabel="Bookings workspace sections"
-      />
+      {!lockedSection ? (
+        <AdminTabs
+          variant="pill"
+          tabs={[
+            { id: "bookings", label: "Bookings", count: bookingsTotal },
+            {
+              id: "payments",
+              label: "Payments",
+              count: paymentsTotal || payments.length,
+            },
+          ]}
+          value={section === "payments" ? "payments" : "bookings"}
+          onChange={handleSectionChange}
+          ariaLabel="Bookings workspace sections"
+        />
+      ) : null}
 
       {section === "bookings" ? (
         <div className="space-y-5">
@@ -759,14 +840,16 @@ export function AdminBookingsView() {
               >
                 Export
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
-                onClick={openNewBooking}
-              >
-                New booking
-              </Button>
+              {canCreateBooking ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
+                  onClick={openNewBooking}
+                >
+                  New booking
+                </Button>
+              ) : null}
             </div>
           </div>
 
@@ -847,7 +930,7 @@ export function AdminBookingsView() {
                   >
                     Close
                   </Button>
-                  {selected.status === "pending" ? (
+                  {canUpdateBookings && selected.status === "pending" ? (
                     <Button
                       variant="primary"
                       size="md"
@@ -859,7 +942,7 @@ export function AdminBookingsView() {
                       Confirm booking
                     </Button>
                   ) : null}
-                  {selected.status === "confirmed" ? (
+                  {canUpdateBookings && selected.status === "confirmed" ? (
                     <Button
                       variant="primary"
                       size="md"
@@ -871,7 +954,8 @@ export function AdminBookingsView() {
                       Mark completed
                     </Button>
                   ) : null}
-                  {selected.status !== "cancelled" &&
+                  {canCancelBookings &&
+                  selected.status !== "cancelled" &&
                   selected.status !== "completed" ? (
                     <Button
                       variant="outline"
@@ -911,7 +995,21 @@ export function AdminBookingsView() {
                       Booking
                     </dt>
                     <dd className="type-body-sm mt-1 text-on-surface">
-                      {selected.item}
+                      <span>{selected.item}</span>
+                      {getBookingPublicLink(selected) ? (
+                        <Link
+                          href={getBookingPublicLink(selected)!.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="type-label-sm ml-2 inline-flex items-center gap-1 uppercase text-primary underline-offset-4 hover:underline"
+                        >
+                          {getBookingPublicLink(selected)!.label}
+                          <AdminIcon
+                            name="external"
+                            className="h-3.5 w-3.5"
+                          />
+                        </Link>
+                      ) : null}
                     </dd>
                   </div>
                   <div>
@@ -980,13 +1078,59 @@ export function AdminBookingsView() {
                 {selected.notes ? (
                   <div>
                     <p className="type-label-sm uppercase text-on-surface-variant">
-                      Notes
+                      Guest notes
                     </p>
                     <p className="type-body-sm mt-1.5 text-on-surface">
                       {selected.notes}
                     </p>
                   </div>
                 ) : null}
+
+                <div className="rounded-xs border border-secondary/25 bg-secondary/5 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="type-label-sm uppercase text-secondary">
+                        Admin notes
+                      </p>
+                      <p className="type-body-sm mt-0.5 text-on-surface-variant">
+                        Internal only — never shown to guests.
+                      </p>
+                    </div>
+                    <Badge tone="secondary">Admin only</Badge>
+                  </div>
+                  {canUpdateBookings ? (
+                    <>
+                      <TextareaField
+                        name="adminNotes"
+                        aria-label="Admin notes"
+                        placeholder="e.g. 50% paid, balance due on arrival…"
+                        value={adminNotesDraft}
+                        onChange={(event) =>
+                          setAdminNotesDraft(event.target.value)
+                        }
+                        className="mt-3"
+                      />
+                      <div className="mt-3 flex justify-end">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={
+                            savingAdminNotes ||
+                            adminNotesDraft.trim() ===
+                              (selected.adminNotes ?? "").trim()
+                          }
+                          onClick={() => void saveAdminNotes()}
+                        >
+                          {savingAdminNotes ? "Saving…" : "Save admin notes"}
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="type-body-sm mt-3 whitespace-pre-wrap text-on-surface">
+                      {selected.adminNotes || "No admin notes yet."}
+                    </p>
+                  )}
+                </div>
               </div>
             ) : null}
           </Modal>
@@ -1180,7 +1324,7 @@ export function AdminBookingsView() {
                   }
                 />
                 <TextareaField
-                  label="Notes"
+                  label="Guest notes"
                   name="notes"
                   placeholder="Special requests, arrival time, dietary notes…"
                   value={form.notes}
@@ -1192,10 +1336,34 @@ export function AdminBookingsView() {
                   }
                   className="sm:col-span-2"
                 />
+                <TextareaField
+                  label="Admin notes (internal)"
+                  name="adminNotes"
+                  placeholder="e.g. 50% paid, balance due on arrival…"
+                  hint="Only visible to admins, never shown to guests."
+                  value={form.adminNotes}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      adminNotes: event.target.value,
+                    }))
+                  }
+                  className="sm:col-span-2"
+                />
               </div>
             </form>
           </Modal>
         </div>
+      ) : null}
+
+      {section === "calendar" ? (
+        <AdminBookingsCalendar
+          bookings={bookings}
+          enquiries={enquiries}
+          loading={loadingBookings || loadingEnquiries}
+          onOpenBooking={openBooking}
+          onOpenEnquiry={setSelectedEnquiry}
+        />
       ) : null}
 
       {section === "enquiries" ? (
@@ -1247,6 +1415,147 @@ export function AdminBookingsView() {
           )}
         </div>
       ) : null}
+
+      <Modal
+        open={Boolean(selectedEnquiry)}
+        onClose={() => setSelectedEnquiry(null)}
+        title={
+          selectedEnquiry
+            ? `Enquiry ${selectedEnquiry.reference}`
+            : "Event enquiry"
+        }
+        description={
+          selectedEnquiry
+            ? `Submitted ${formatIsoDate(selectedEnquiry.createdAt, "d MMM yyyy, HH:mm")}`
+            : undefined
+        }
+        width="md"
+        footer={
+          selectedEnquiry ? (
+            <>
+              <Button
+                variant="ghost"
+                size="md"
+                onClick={() => setSelectedEnquiry(null)}
+              >
+                Close
+              </Button>
+              {canUpdateBookings && selectedEnquiry.status === "pending" ? (
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={updatingEnquiryId === selectedEnquiry.id}
+                  onClick={() =>
+                    void updateEnquiryStatus(selectedEnquiry.id, "contacted")
+                  }
+                >
+                  Mark contacted
+                </Button>
+              ) : null}
+              {canUpdateBookings && selectedEnquiry.status !== "closed" ? (
+                <Button
+                  variant="outline"
+                  size="md"
+                  disabled={updatingEnquiryId === selectedEnquiry.id}
+                  onClick={() =>
+                    void updateEnquiryStatus(selectedEnquiry.id, "closed")
+                  }
+                >
+                  Close enquiry
+                </Button>
+              ) : null}
+            </>
+          ) : null
+        }
+      >
+        {selectedEnquiry ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="type-title-md text-on-surface">
+                  {selectedEnquiry.name}
+                </p>
+                <p className="type-body-sm text-on-surface-variant">
+                  {selectedEnquiry.email} · {selectedEnquiry.phone}
+                </p>
+              </div>
+              <Badge tone={enquiryStatusTone[selectedEnquiry.status]}>
+                {selectedEnquiry.status.charAt(0).toUpperCase() +
+                  selectedEnquiry.status.slice(1)}
+              </Badge>
+            </div>
+
+            <dl className="grid gap-4 rounded-xs border border-outline-variant/60 bg-surface-low p-4 sm:grid-cols-2">
+              <div>
+                <dt className="type-label-sm uppercase text-on-surface-variant">
+                  Event type
+                </dt>
+                <dd className="type-body-sm mt-1 text-on-surface">
+                  {selectedEnquiry.eventType}
+                  <Link
+                    href={getEnquiryPublicLink().href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="type-label-sm ml-2 inline-flex items-center gap-1 uppercase text-primary underline-offset-4 hover:underline"
+                  >
+                    {getEnquiryPublicLink().label}
+                    <AdminIcon name="external" className="h-3.5 w-3.5" />
+                  </Link>
+                </dd>
+              </div>
+              <div>
+                <dt className="type-label-sm uppercase text-on-surface-variant">
+                  Requested date
+                </dt>
+                <dd className="type-body-sm mt-1 text-on-surface">
+                  {formatIsoDate(selectedEnquiry.date, "EEEE, d MMM yyyy")}
+                </dd>
+              </div>
+              <div>
+                <dt className="type-label-sm uppercase text-on-surface-variant">
+                  Guests
+                </dt>
+                <dd className="type-body-sm mt-1 text-on-surface">
+                  {selectedEnquiry.guests}
+                </dd>
+              </div>
+              <div>
+                <dt className="type-label-sm uppercase text-on-surface-variant">
+                  Organisation
+                </dt>
+                <dd className="type-body-sm mt-1 text-on-surface">
+                  {selectedEnquiry.organisation || "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="type-label-sm uppercase text-on-surface-variant">
+                  Email
+                </dt>
+                <dd className="type-body-sm mt-1 break-all text-on-surface">
+                  {selectedEnquiry.email}
+                </dd>
+              </div>
+              <div>
+                <dt className="type-label-sm uppercase text-on-surface-variant">
+                  Phone
+                </dt>
+                <dd className="type-body-sm mt-1 text-on-surface">
+                  {selectedEnquiry.phone}
+                </dd>
+              </div>
+            </dl>
+
+            <div>
+              <p className="type-label-sm uppercase text-on-surface-variant">
+                Enquiry notes
+              </p>
+              <p className="type-body-sm mt-1.5 whitespace-pre-wrap text-on-surface">
+                {selectedEnquiry.notes || "No notes provided."}
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       {section === "payments" ? (
         <div className="space-y-4">

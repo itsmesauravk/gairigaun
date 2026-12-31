@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AdminContentView } from "@/components/admin/AdminContentView";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { buttonStyles } from "@/components/ui/Button";
+import { requireAdminPagePermission } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "Content",
@@ -10,7 +11,19 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-export default function AdminContentPage() {
+const contentPagePermissions = [
+  "content.view",
+  "content.publish",
+  "content.events.view",
+  "content.gallery.view",
+  "content.journal.view",
+  "content.reviews.view",
+  "content.newsletter.view",
+  "settings.view",
+] as const;
+
+export default async function AdminContentPage() {
+  const user = await requireAdminPagePermission(contentPagePermissions);
   return (
     <div className="space-y-6">
       <AdminPageHeader
@@ -28,7 +41,7 @@ export default function AdminContentPage() {
           </Link>
         }
       />
-      <AdminContentView />
+      <AdminContentView currentUser={user} />
     </div>
   );
 }

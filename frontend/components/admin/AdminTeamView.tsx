@@ -9,11 +9,12 @@ import { Card } from "@/components/ui/Card";
 import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { SelectField } from "@/components/ui/SelectField";
-import { TextareaField } from "@/components/ui/TextareaField";
 import type { AuthUser } from "@/lib/auth/backend";
+import { hasPermission } from "@/lib/auth/permissions";
 import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type {
   AdminUserRecord,
+  PermissionCatalogEntry,
   PermissionRecord,
   RoleRecord,
 } from "@/lib/admin/types";
@@ -59,6 +60,9 @@ type PermissionRow = {
   id: string;
   key: string;
   description: string;
+  label: string;
+  group: string;
+  supported: boolean;
   roleKeys: string[];
 };
 
@@ -84,13 +88,14 @@ const emptyInvite: InviteDraft = {
 };
 
 export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
-  const isSuperAdmin = currentUser.roles.includes("super_admin");
+  const canManageTeam = hasPermission(currentUser, "team.manage");
   const [activeTab, setActiveTab] = useState<TabId>("admins");
   const [query, setQuery] = useState("");
 
   const [members, setMembers] = useState<AdminUserRecord[]>([]);
   const [roles, setRoles] = useState<RoleRecord[]>([]);
   const [permissions, setPermissions] = useState<PermissionRecord[]>([]);
+  const [catalog, setCatalog] = useState<PermissionCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -112,6 +117,8 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
     permissionIds: [],
   });
   const [savingRole, setSavingRole] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<RoleRecord | null>(null);
+  const [deletingRole, setDeletingRole] = useState(false);
 
   const [permissionModalOpen, setPermissionModalOpen] = useState(false);
   const [permissionDraft, setPermissionDraft] = useState({
@@ -122,14 +129,17 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
 
   async function loadTeam() {
     try {
-      const [usersData, rolesData, permissionsData] = await Promise.all([
-        adminFetch<AdminUserRecord[]>("team/admins"),
-        adminFetch<RoleRecord[]>("team/roles"),
-        adminFetch<PermissionRecord[]>("team/permissions"),
-      ]);
+      const [usersData, rolesData, permissionsData, catalogData] =
+        await Promise.all([
+          adminFetch<AdminUserRecord[]>("team/admins"),
+          adminFetch<RoleRecord[]>("team/roles"),
+          adminFetch<PermissionRecord[]>("team/permissions"),
+          adminFetch<PermissionCatalogEntry[]>("team/permissions/catalog"),
+        ]);
       setMembers(usersData);
       setRoles(rolesData);
       setPermissions(permissionsData);
+      setCatalog(catalogData);
     } catch (error) {
       const message = getAdminErrorMessage(error, "Could not load the team.");
       setLoadError(message);
@@ -145,12 +155,14 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
       adminFetch<AdminUserRecord[]>("team/admins"),
       adminFetch<RoleRecord[]>("team/roles"),
       adminFetch<PermissionRecord[]>("team/permissions"),
+      adminFetch<PermissionCatalogEntry[]>("team/permissions/catalog"),
     ])
-      .then(([usersData, rolesData, permissionsData]) => {
+      .then(([usersData, rolesData, permissionsData, catalogData]) => {
         if (!active) return;
         setMembers(usersData);
         setRoles(rolesData);
         setPermissions(permissionsData);
+        setCatalog(catalogData);
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -166,19 +178,39 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
     };
   }, []);
 
+  const catalogByKey = useMemo(
+    () => new Map(catalog.map((entry) => [entry.key, entry])),
+    [catalog],
+  );
+
+  const availableCatalogEntries = useMemo(
+    () =>
+      catalog.filter(
+        (entry) => !permissions.some((permission) => permission.key === entry.key),
+      ),
+    [catalog, permissions],
+  );
+
   const permissionRows = useMemo<PermissionRow[]>(
     () =>
-      permissions.map((permission) => ({
-        id: permission.id,
-        key: permission.key,
-        description: permission.description ?? "",
-        roleKeys: roles
-          .filter((role) =>
-            role.permissions.some((item) => item.id === permission.id),
-          )
-          .map((role) => role.name),
-      })),
-    [permissions, roles],
+      permissions.map((permission) => {
+        const catalogEntry = catalogByKey.get(permission.key);
+        return {
+          id: permission.id,
+          key: permission.key,
+          description:
+            permission.description || catalogEntry?.description || "",
+          label: catalogEntry?.label ?? "Unsupported permission",
+          group: catalogEntry?.group ?? "Not enforced",
+          supported: Boolean(catalogEntry),
+          roleKeys: roles
+            .filter((role) =>
+              role.permissions.some((item) => item.id === permission.id),
+            )
+            .map((role) => role.name),
+        };
+      }),
+    [permissions, roles, catalogByKey],
   );
 
   const filteredMembers = useMemo(() => {
@@ -197,8 +229,8 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
   }, [roles]);
 
   function openInvite() {
-    if (!isSuperAdmin) {
-      toast.error("Only super admins can invite admins.");
+    if (!canManageTeam) {
+      toast.error("You do not have permission to manage team members.");
       return;
     }
     setInvite({ ...emptyInvite, role: defaultRoleName });
@@ -250,8 +282,8 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
   }
 
   function openManage(member: AdminUserRecord) {
-    if (!isSuperAdmin) {
-      toast.error("Only super admins can change admin roles.");
+    if (!canManageTeam) {
+      toast.error("You do not have permission to change admin roles.");
       return;
     }
     const roleIds = roles
@@ -288,17 +320,22 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
   }
 
   function openCreateRole() {
-    if (!isSuperAdmin) {
-      toast.error("Only super admins can create roles.");
+    if (!canManageTeam) {
+      toast.error("You do not have permission to create roles.");
       return;
     }
     setRoleDraft({ name: "", description: "", permissionIds: [] });
     setRoleModalOpen(true);
   }
 
+  const editingRole = roleDraft.id
+    ? roles.find((role) => role.id === roleDraft.id) ?? null
+    : null;
+  const editingSystemRole = Boolean(editingRole?.isSystem);
+
   function openEditRole(role: RoleRecord) {
-    if (!isSuperAdmin) {
-      toast.error("Only super admins can edit roles.");
+    if (!canManageTeam) {
+      toast.error("You do not have permission to edit roles.");
       return;
     }
     setRoleDraft({
@@ -312,10 +349,11 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
 
   async function saveRole(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!roleDraft.id) {
-      if (!/^[a-z][a-z0-9_]*$/.test(roleDraft.name.trim())) {
+    const roleName = roleDraft.name.trim();
+    if (!roleDraft.id || (!editingSystemRole && roleName !== editingRole?.name)) {
+      if (!/^[a-z][a-z0-9_]*$/.test(roleName)) {
         toast.error(
-          "Role name must start with a letter and use lowercase letters, numbers, or underscores.",
+          "Role name must start with a lowercase letter and use only lowercase letters, numbers, or underscores (for example, journal_manager).",
         );
         return;
       }
@@ -323,16 +361,20 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
     setSavingRole(true);
     try {
       if (roleDraft.id) {
-        await adminFetch(`team/roles/${roleDraft.id}/permissions`, {
+        await adminFetch(`team/roles/${roleDraft.id}`, {
           method: "PATCH",
-          body: JSON.stringify({ permissionIds: roleDraft.permissionIds }),
+          body: JSON.stringify({
+            ...(editingSystemRole ? {} : { name: roleName }),
+            description: roleDraft.description.trim(),
+            permissionIds: roleDraft.permissionIds,
+          }),
         });
-        toast.success("Role permissions updated.");
+        toast.success("Role updated.");
       } else {
         await adminFetch("team/roles", {
           method: "POST",
           body: JSON.stringify({
-            name: roleDraft.name.trim(),
+            name: roleName,
             description: roleDraft.description.trim() || undefined,
             permissionIds: roleDraft.permissionIds,
           }),
@@ -348,22 +390,34 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
     }
   }
 
+  async function deleteRole() {
+    if (!deleteTarget) return;
+    setDeletingRole(true);
+    try {
+      await adminFetch(`team/roles/${deleteTarget.id}`, { method: "DELETE" });
+      toast.success(`Role ${roleLabel(deleteTarget.name)} deleted.`);
+      setDeleteTarget(null);
+      if (roleDraft.id === deleteTarget.id) setRoleModalOpen(false);
+      await loadTeam();
+    } catch (error) {
+      toast.error(getAdminErrorMessage(error, "Could not delete the role."));
+    } finally {
+      setDeletingRole(false);
+    }
+  }
+
   async function savePermission(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/.test(permissionDraft.key.trim())) {
-      toast.error(
-        "Permission key must use resource.action format (e.g. reservations.create).",
-      );
+    const key = permissionDraft.key.trim();
+    if (!key || !catalogByKey.has(key)) {
+      toast.error("Choose a supported permission from the catalog.");
       return;
     }
     setSavingPermission(true);
     try {
       await adminFetch("team/permissions", {
         method: "POST",
-        body: JSON.stringify({
-          key: permissionDraft.key.trim(),
-          description: permissionDraft.description.trim() || undefined,
-        }),
+        body: JSON.stringify({ key }),
       });
       setPermissionModalOpen(false);
       setPermissionDraft({ key: "", description: "" });
@@ -487,10 +541,20 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
       key: "permission",
       header: "Permission",
       render: (row) => (
-        <div>
-          <p className="type-label-md text-on-surface">{row.description || row.key}</p>
-          <p className="type-label-sm mt-0.5 uppercase text-outline">
+        <div className="min-w-[220px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="type-label-md text-on-surface">{row.label}</p>
+            {row.supported ? (
+              <Badge tone="primary">Enforced</Badge>
+            ) : (
+              <Badge tone="danger">Not enforced</Badge>
+            )}
+          </div>
+          <p className="type-label-sm mt-0.5 font-mono text-outline">
             {row.key}
+          </p>
+          <p className="type-body-sm mt-1 text-on-surface-variant">
+            {row.group} · {row.description}
           </p>
         </div>
       ),
@@ -512,10 +576,10 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
 
   return (
     <div className="space-y-5">
-      {!isSuperAdmin ? (
+      {!canManageTeam ? (
         <div className="rounded-xs border border-secondary/30 bg-secondary/10 px-4 py-3">
           <p className="type-body-sm text-on-surface">
-            Some team and role actions are restricted to super admins.
+            Your account can view the team, but changing admins, roles or permissions requires the team.manage permission.
           </p>
         </div>
       ) : null}
@@ -601,7 +665,8 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="type-body-sm text-on-surface-variant">
-                Roles bundle permissions and are assigned to admin accounts.
+                Roles bundle permissions and are assigned to admin accounts. Use
+                lowercase names with underscores, e.g. journal_manager.
               </p>
               <Button
                 variant="primary"
@@ -636,17 +701,37 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
                     <p className="type-body-sm mt-3 text-on-surface-variant">
                       {role.description || "Custom workspace role."}
                     </p>
-                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-outline-variant/50 pt-4">
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 pt-4">
                       <span className="type-label-sm uppercase text-on-surface-variant">
                         {role.permissions.length} permissions
+                        {role.isSystem ? " · System role" : ""}
                       </span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openEditRole(role)}
-                      >
-                        Edit
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={!canManageTeam}
+                          onClick={() => openEditRole(role)}
+                        >
+                          Edit
+                        </Button>
+                        {!role.isSystem ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={!canManageTeam}
+                            onClick={() => setDeleteTarget(role)}
+                            iconLeft={
+                              <AdminIcon
+                                name="trash"
+                                className="h-3.5 w-3.5"
+                              />
+                            }
+                          >
+                            Delete
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </Card>
                 );
@@ -659,18 +744,24 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="type-body-sm text-on-surface-variant">
-                Permission matrix across the workspace roles.
+                Supported permissions are enforced by the backend. Create new
+                ones from the catalog so access is predictable.
               </p>
               <Button
                 variant="primary"
                 size="sm"
                 iconLeft={<AdminIcon name="plus" className="h-3.5 w-3.5" />}
                 onClick={() => {
-                  if (!isSuperAdmin) {
-                    toast.error("Only super admins can create permissions.");
+                  if (!canManageTeam) {
+                    toast.error(
+                      "You do not have permission to create permissions.",
+                    );
                     return;
                   }
-                  setPermissionDraft({ key: "", description: "" });
+                  setPermissionDraft({
+                    key: availableCatalogEntries[0]?.key ?? "",
+                    description: "",
+                  });
                   setPermissionModalOpen(true);
                 }}
               >
@@ -858,66 +949,89 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
         title={roleDraft.id ? `Edit ${roleLabel(roleDraft.name)}` : "Create role"}
         description={
           roleDraft.id
-            ? "Select the permissions this role should grant."
+            ? "Update the role name, description and permissions."
             : "Define a new role and choose its permissions."
         }
         width="md"
         footer={
           <>
-            <Button
-              variant="outline"
-              size="md"
-              disabled={savingRole}
-              onClick={() => setRoleModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              form="role-form"
-              variant="primary"
-              size="md"
-              disabled={savingRole}
-            >
-              {savingRole
-                ? "Saving…"
-                : roleDraft.id
-                  ? "Save permissions"
-                  : "Create role"}
-            </Button>
+            {roleDraft.id && editingRole && !editingSystemRole && canManageTeam ? (
+              <Button
+                variant="ghost"
+                size="md"
+                disabled={savingRole}
+                onClick={() => setDeleteTarget(editingRole)}
+                iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
+              >
+                Delete role
+              </Button>
+            ) : null}
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="md"
+                disabled={savingRole}
+                onClick={() => setRoleModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="role-form"
+                variant="primary"
+                size="md"
+                disabled={savingRole}
+              >
+                {savingRole
+                  ? "Saving…"
+                  : roleDraft.id
+                    ? "Save role"
+                    : "Create role"}
+              </Button>
+            </div>
           </>
         }
       >
         <form id="role-form" onSubmit={saveRole} className="space-y-4" noValidate>
-          {!roleDraft.id ? (
-            <>
-              <InputField
-                label="Role name"
-                name="roleName"
-                placeholder="reservations_manager"
-                hint="Lowercase letters, numbers and underscores only."
-                value={roleDraft.name}
-                onChange={(event) =>
-                  setRoleDraft((current) => ({
-                    ...current,
-                    name: event.target.value,
-                  }))
-                }
-                required
-              />
-              <InputField
-                label="Description (optional)"
-                name="roleDescription"
-                value={roleDraft.description}
-                onChange={(event) =>
-                  setRoleDraft((current) => ({
-                    ...current,
-                    description: event.target.value,
-                  }))
-                }
-              />
-            </>
+          <InputField
+            label="Role name"
+            name="roleName"
+            placeholder="journal_manager"
+            hint={
+              editingSystemRole
+                ? "System roles cannot be renamed."
+                : "Use lowercase letters, numbers and underscores, starting with a letter. Spaces and hyphens are not allowed. Example: journal_manager"
+            }
+            value={roleDraft.name}
+            disabled={editingSystemRole}
+            onChange={(event) =>
+              setRoleDraft((current) => ({
+                ...current,
+                name: event.target.value.toLowerCase(),
+              }))
+            }
+            required
+          />
+          {!editingSystemRole && roleDraft.name.trim() ? (
+            <p className="type-body-sm text-on-surface-variant">
+              Display label:{" "}
+              <span className="text-on-surface">
+                {roleLabel(roleDraft.name.trim())}
+              </span>
+            </p>
           ) : null}
+          <InputField
+            label="Description (optional)"
+            name="roleDescription"
+            placeholder="What this role is responsible for"
+            value={roleDraft.description}
+            onChange={(event) =>
+              setRoleDraft((current) => ({
+                ...current,
+                description: event.target.value,
+              }))
+            }
+          />
           <div>
             <p className="type-label-md mb-2 uppercase text-on-surface-variant">
               Permissions
@@ -936,13 +1050,17 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
                   />
                   <span className="min-w-0">
                     <span className="type-label-md block text-on-surface">
+                      {catalogByKey.get(permission.key)?.label ??
+                        permission.key}
+                    </span>
+                    <span className="type-label-sm block font-mono text-outline">
                       {permission.key}
                     </span>
-                    {permission.description ? (
-                      <span className="type-body-sm block text-on-surface-variant">
-                        {permission.description}
-                      </span>
-                    ) : null}
+                    <span className="type-body-sm block text-on-surface-variant">
+                      {catalogByKey.get(permission.key)?.description ??
+                        permission.description ??
+                        "Not in the supported permission catalog."}
+                    </span>
                   </span>
                 </label>
               ))}
@@ -952,12 +1070,56 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
       </Modal>
 
       <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingRole) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget
+            ? `Delete ${roleLabel(deleteTarget.name)}?`
+            : "Delete role"
+        }
+        description={
+          deleteTarget
+            ? `This permanently removes the "${deleteTarget.name}" role and its permission assignments. Roles still assigned to users must be unassigned first.`
+            : undefined
+        }
+        width="md"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="md"
+              disabled={deletingRole}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={deletingRole}
+              onClick={() => void deleteRole()}
+              iconLeft={<AdminIcon name="trash" className="h-3.5 w-3.5" />}
+            >
+              {deletingRole ? "Deleting…" : "Delete role"}
+            </Button>
+          </>
+        }
+      >
+        <p className="type-body-sm text-on-surface-variant">
+          The built-in system roles (Super admin, Admin and User) cannot be
+          deleted.
+        </p>
+      </Modal>
+
+      <Modal
         open={permissionModalOpen}
         onClose={() => {
           if (!savingPermission) setPermissionModalOpen(false);
         }}
         title="Create permission"
-        description="Permissions use resource.action format and can be granted to roles."
+        description="Choose from the supported permission catalog. Only catalog permissions are enforced by the backend and admin pages."
         width="md"
         footer={
           <>
@@ -974,7 +1136,11 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
               form="permission-form"
               variant="primary"
               size="md"
-              disabled={savingPermission}
+              disabled={
+                savingPermission ||
+                availableCatalogEntries.length === 0 ||
+                !permissionDraft.key
+              }
             >
               {savingPermission ? "Creating…" : "Create permission"}
             </Button>
@@ -987,30 +1153,48 @@ export function AdminTeamView({ currentUser }: { currentUser: AuthUser }) {
           className="space-y-4"
           noValidate
         >
-          <InputField
-            label="Permission key"
-            name="permissionKey"
-            placeholder="reservations.create"
-            value={permissionDraft.key}
-            onChange={(event) =>
-              setPermissionDraft((current) => ({
-                ...current,
-                key: event.target.value,
-              }))
-            }
-            required
-          />
-          <TextareaField
-            label="Description (optional)"
-            name="permissionDescription"
-            value={permissionDraft.description}
-            onChange={(event) =>
-              setPermissionDraft((current) => ({
-                ...current,
-                description: event.target.value,
-              }))
-            }
-          />
+          {availableCatalogEntries.length === 0 ? (
+            <div className="rounded-xs border border-outline-variant/60 bg-surface-low px-4 py-3">
+              <p className="type-body-sm text-on-surface">
+                Every supported permission already exists and is available in
+                the roles editor.
+              </p>
+            </div>
+          ) : (
+            <>
+              <SelectField
+                label="Supported permission"
+                name="permissionKey"
+                value={permissionDraft.key}
+                onChange={(event) =>
+                  setPermissionDraft({
+                    key: event.target.value,
+                    description: "",
+                  })
+                }
+                hint="Use the description below to confirm what this permission unlocks."
+              >
+                {availableCatalogEntries.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.group} · {entry.label} ({entry.key})
+                  </option>
+                ))}
+              </SelectField>
+              {permissionDraft.key ? (
+                <div className="rounded-xs border border-outline-variant/60 bg-surface-low p-4">
+                  <p className="type-label-md text-on-surface">
+                    {catalogByKey.get(permissionDraft.key)?.label}
+                  </p>
+                  <p className="type-label-sm mt-1 font-mono text-outline">
+                    {permissionDraft.key}
+                  </p>
+                  <p className="type-body-sm mt-2 text-on-surface-variant">
+                    {catalogByKey.get(permissionDraft.key)?.description}
+                  </p>
+                </div>
+              ) : null}
+            </>
+          )}
         </form>
       </Modal>
     </div>

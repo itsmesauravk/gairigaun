@@ -12,6 +12,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   images: {
+    // Uploaded media is served by the backend proxy on localhost/127.0.0.1 in
+    // development (and may live on a private host in production). Next 16
+    // blocks local/private image hosts by default unless this is enabled.
+    dangerouslyAllowLocalIP: true,
     remotePatterns: [
       {
         protocol: "https",

@@ -12,6 +12,10 @@ type RouteContext = {
  * Everything else under /api/admin/* maps 1:1 to /api/admin/* on the backend.
  */
 function resolveBackendPath(path: string[]): string {
+  if (path[0] === "profile" && path.length === 1) {
+    return "/api/auth/me";
+  }
+
   if (path[0] !== "team") {
     return `/api/admin/${path.map(encodeURIComponent).join("/")}`;
   }

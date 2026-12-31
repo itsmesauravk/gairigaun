@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { loginWithBackend, logoutWithBackend } from "@/lib/auth/backend";
+import {
+  isLoginChallenge,
+  loginWithBackend,
+  logoutWithBackend,
+} from "@/lib/auth/backend";
 import { isAdminUser } from "@/lib/auth/constants";
 import { applyAuthCookies } from "@/lib/auth/cookies";
 
@@ -30,6 +34,10 @@ export async function POST(request: NextRequest) {
       { message: result.message },
       { status: result.status },
     );
+  }
+
+  if (isLoginChallenge(result.data)) {
+    return NextResponse.json(result.data);
   }
 
   const { accessToken, refreshToken, tokenType, expiresIn, user } =

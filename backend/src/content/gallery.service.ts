@@ -28,14 +28,14 @@ export class GalleryService {
     const result = await this.db.query<GalleryRow>(
       `SELECT * FROM gallery_items
        WHERE status = 'published'
-       ORDER BY sort_order ASC, created_at ASC`,
+       ORDER BY pinned DESC, created_at DESC, sort_order ASC, id ASC`,
     );
     return result.rows.map(mapGalleryItem);
   }
 
   async listAdmin() {
     const result = await this.db.query<GalleryRow>(
-      'SELECT * FROM gallery_items ORDER BY sort_order ASC, created_at ASC',
+      'SELECT * FROM gallery_items ORDER BY pinned DESC, created_at DESC, sort_order ASC, id ASC',
     );
     return result.rows.map(mapGalleryItem);
   }
@@ -152,9 +152,9 @@ export class GalleryService {
     try {
       const result = await this.db.query<GalleryRow>(
         `INSERT INTO gallery_items
-           (id, src, alt, caption, category, span, video_src, poster, status, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                 COALESCE($10, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM gallery_items)))
+           (id, src, alt, caption, category, span, video_src, poster, status, pinned, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 COALESCE($11, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM gallery_items)))
          RETURNING *`,
         [
           id,
@@ -166,6 +166,7 @@ export class GalleryService {
           dto.videoSrc?.trim() || null,
           dto.poster?.trim() || null,
           dto.status ?? 'published',
+          dto.pinned ?? false,
           dto.sortOrder ?? null,
         ],
       );
@@ -196,7 +197,8 @@ export class GalleryService {
          video_src = $7,
          poster = $8,
          status = $9,
-         sort_order = $10,
+         pinned = $10,
+         sort_order = $11,
          updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
@@ -212,6 +214,7 @@ export class GalleryService {
           : existing.video_src,
         dto.poster !== undefined ? dto.poster?.trim() || null : existing.poster,
         dto.status ?? existing.status,
+        dto.pinned ?? existing.pinned,
         dto.sortOrder ?? existing.sort_order,
       ],
     );

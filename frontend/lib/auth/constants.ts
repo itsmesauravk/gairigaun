@@ -4,12 +4,17 @@ export const ADMIN_USER_HEADER = "x-gairigaun-admin-user";
 
 export const ADMIN_ROLES = ["super_admin", "admin"] as const;
 
+/**
+ * Any workspace role other than the public "user" role can enter the admin
+ * app. Custom roles (for example a journal-only role) are authorized by their
+ * assigned permissions on the backend and by the sidebar/page guards.
+ */
 export function isAdminUser(
   user: { roles?: string[] } | null | undefined,
 ): boolean {
   const roles = user?.roles;
-  if (!roles) return false;
-  return ADMIN_ROLES.some((role) => roles.includes(role));
+  if (!roles?.length) return false;
+  return roles.some((role) => role !== "user");
 }
 
 /** Only allow relative redirects back into the admin area. */

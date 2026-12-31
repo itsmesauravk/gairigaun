@@ -12,7 +12,13 @@ import {
 import { introFacts, introImage } from "@/lib/content";
 import type { WebsiteConfig } from "@/lib/site-config/types";
 
-export function Intro({ website }: { website: WebsiteConfig }) {
+export function Intro({
+  website,
+  showViewMore = true,
+}: {
+  website: WebsiteConfig;
+  showViewMore?: boolean;
+}) {
   return (
     <Section tone="surface" id="story">
       <div className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-20">
@@ -54,13 +60,23 @@ export function Intro({ website }: { website: WebsiteConfig }) {
 
           <div className="mt-10 flex flex-wrap items-center gap-4">
             <Button
-              href="#villas"
+              href="/villas"
               variant="primary"
               size="md"
               iconRight={<ArrowRightIcon className="h-4 w-4" />}
             >
               Discover our villas
             </Button>
+            {showViewMore ? (
+              <Button
+                href="/about"
+                variant="outline"
+                size="md"
+                iconRight={<ArrowRightIcon className="h-4 w-4" />}
+              >
+                View more
+              </Button>
+            ) : null}
             <a
               href={website.location.directionsUrl}
               target="_blank"

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { Modal } from "@/components/ui/Modal";
@@ -19,8 +20,11 @@ import { whatsappUrl } from "@/lib/site-config/url";
 export function Header() {
   const { openBooking, openPayment } = useSiteActions();
   const website = useWebsiteConfig();
+  const pathname = usePathname();
+  const isHome = pathname === "/";
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const solid = !isHome || scrolled;
   const visibleLinks = website.navigation.links.filter(
     (link) => !link.feature || website.features[link.feature],
   );
@@ -48,15 +52,15 @@ export function Header() {
       <header
         className={cn(
           "fixed inset-x-0 top-0 z-[80] transition-all duration-500 ease-soft",
-          scrolled
+          solid
             ? "border-0 bg-surface/95 py-3 shadow-none backdrop-blur-md"
             : "border-0 bg-gradient-to-b from-inverse-surface/40 to-transparent py-12",
         )}
       >
         <Container className="flex items-center justify-between gap-5">
-          <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className={cn("flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center", scrolled ? "text-on-surface" : "text-surface-lowest")}><MenuIcon className="h-8 w-8" /></button>
+          <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className={cn("flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center", solid ? "text-on-surface" : "text-surface-lowest")}><MenuIcon className="h-8 w-8" /></button>
 
-          <a href="#top" aria-label={`${website.name} — home`} className="absolute left-1/2 z-10 hidden -translate-x-1/2 md:block">
+          <a href={isHome ? "#top" : "/"} aria-label={`${website.name} — home`} className="absolute left-1/2 z-10 hidden -translate-x-1/2 md:block">
             <Image
               src={website.assets.logo}
               alt={website.name}
@@ -65,7 +69,7 @@ export function Header() {
               priority
               className={cn(
                 "w-auto scale-110 object-contain transition-[height,filter] duration-500 ease-soft",
-                scrolled
+                solid
                   ? "h-12 md:h-14"
                   : "h-16 brightness-0 invert drop-shadow-[0_1px_5px_rgba(0,0,0,0.35)] md:h-20",
               )}
@@ -82,7 +86,7 @@ export function Header() {
                 href={link.href}
                 className={cn(
                   "type-label-md uppercase transition-colors duration-150 ease-out",
-                  scrolled
+                  solid
                     ? "text-on-surface-variant hover:text-primary"
                     : "text-surface-lowest/90 hover:text-surface-lowest",
                 )}
@@ -95,7 +99,7 @@ export function Header() {
           <div className="flex items-center gap-2.5">
             <div className="block">
               <Button
-                variant={scrolled ? "primary" : "inverse"}
+                variant={solid ? "primary" : "inverse"}
                 size="sm"
                 iconRight={<ArrowRightIcon className="h-3.5 w-3.5" />}
                 onClick={() =>

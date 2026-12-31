@@ -11,14 +11,20 @@ import { DatabaseService } from '../database/database.service';
 import { CreatePermissionDto } from './dto/create-permission.dto';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
+import { UpdateRoleDto } from './dto/update-role.dto';
+import {
+  getCatalogPermission,
+  isCatalogPermission,
+  PERMISSION_CATALOG,
+} from './permissions.catalog';
 
 const ROLE_QUERY = `
   SELECT
     r.id,
     r.name,
     r.description,
-    r.is_system,
-    r.created_at,
+    r.is_system AS "isSystem",
+    r.created_at AS "createdAt",
     COALESCE(
       json_agg(
         json_build_object('id', p.id, 'key', p.key, 'description', p.description)
@@ -42,14 +48,25 @@ export class RbacService {
     return result.rows;
   }
 
+  listPermissionCatalog() {
+    return PERMISSION_CATALOG;
+  }
+
   async createPermission(dto: CreatePermissionDto) {
+    const key = dto.key.trim();
+    if (!isCatalogPermission(key)) {
+      throw new BadRequestException(
+        `"${key}" is not a supported permission. Choose a permission key from the catalog so it is enforced by the backend and admin UI.`,
+      );
+    }
+    const catalogEntry = getCatalogPermission(key);
     const id = randomUUID();
     try {
       const result = await this.db.query(
         `INSERT INTO permissions (id, key, description)
          VALUES ($1, $2, $3)
          RETURNING id, key, description`,
-        [id, dto.key.trim(), dto.description?.trim() || null],
+        [id, key, dto.description?.trim() || catalogEntry?.description || null],
       );
       return result.rows[0];
     } catch (error) {
@@ -90,21 +107,95 @@ export class RbacService {
     return this.getRole(id);
   }
 
+  async updateRole(roleId: string, dto: UpdateRoleDto) {
+    try {
+      await this.db.transaction(async (client) => {
+        const roleResult = await client.query<{
+          id: string;
+          name: string;
+          description: string | null;
+          is_system: boolean;
+        }>(
+          'SELECT id, name, description, is_system FROM roles WHERE id = $1 FOR UPDATE',
+          [roleId],
+        );
+        const role = roleResult.rows[0];
+        if (!role) throw new NotFoundException('Role not found');
+
+        const nextName = dto.name !== undefined ? dto.name.trim() : role.name;
+        if (nextName !== role.name && role.is_system) {
+          throw new BadRequestException(
+            'System roles cannot be renamed. Create a custom role instead.',
+          );
+        }
+
+        if (dto.name !== undefined || dto.description !== undefined) {
+          await client.query(
+            'UPDATE roles SET name = $2, description = $3 WHERE id = $1',
+            [
+              roleId,
+              nextName,
+              dto.description !== undefined
+                ? dto.description.trim() || null
+                : role.description,
+            ],
+          );
+        }
+
+        if (dto.permissionIds !== undefined) {
+          const permissionIds = [...new Set(dto.permissionIds)];
+          await this.assertPermissionsExist(client, permissionIds);
+          await client.query(
+            'DELETE FROM role_permissions WHERE role_id = $1',
+            [roleId],
+          );
+          await this.insertRolePermissions(client, roleId, permissionIds);
+        }
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('A role with this name already exists');
+      }
+      throw error;
+    }
+    return this.getRole(roleId);
+  }
+
   async updateRolePermissions(roleId: string, dto: UpdateRolePermissionsDto) {
-    const permissionIds = [...new Set(dto.permissionIds)];
-    await this.db.transaction(async (client) => {
-      const roleResult = await client.query(
-        'SELECT id FROM roles WHERE id = $1 FOR UPDATE',
-        [roleId],
-      );
-      if (!roleResult.rowCount) throw new NotFoundException('Role not found');
-      await this.assertPermissionsExist(client, permissionIds);
-      await client.query('DELETE FROM role_permissions WHERE role_id = $1', [
+    return this.updateRole(roleId, { permissionIds: dto.permissionIds });
+  }
+
+  async deleteRole(roleId: string) {
+    return this.db.transaction(async (client) => {
+      const roleResult = await client.query<{
+        id: string;
+        name: string;
+        is_system: boolean;
+      }>('SELECT id, name, is_system FROM roles WHERE id = $1 FOR UPDATE', [
         roleId,
       ]);
-      await this.insertRolePermissions(client, roleId, permissionIds);
+      const role = roleResult.rows[0];
+      if (!role) throw new NotFoundException('Role not found');
+      if (role.is_system) {
+        throw new BadRequestException(
+          `"${role.name}" is a system role and cannot be deleted.`,
+        );
+      }
+
+      const assigned = await client.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM user_roles WHERE role_id = $1',
+        [roleId],
+      );
+      const memberCount = assigned.rows[0]?.count ?? 0;
+      if (memberCount > 0) {
+        throw new BadRequestException(
+          `Cannot delete "${role.name}" because it is assigned to ${memberCount} user${memberCount === 1 ? '' : 's'}. Unassign the role first.`,
+        );
+      }
+
+      await client.query('DELETE FROM roles WHERE id = $1', [roleId]);
+      return { id: roleId, deleted: true };
     });
-    return this.getRole(roleId);
   }
 
   private async getRole(roleId: string) {

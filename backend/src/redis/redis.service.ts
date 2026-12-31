@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
 const REFRESH_KEY_PREFIX = 'auth:refresh:';
+const LOGIN_CHALLENGE_PREFIX = 'auth:login-challenge:';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -51,5 +52,26 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   async deleteRefreshSession(jti: string): Promise<void> {
     await this.client.del(`${REFRESH_KEY_PREFIX}${jti}`);
+  }
+
+  async setLoginChallenge(
+    jti: string,
+    userId: string,
+    ttlSeconds: number,
+  ): Promise<void> {
+    await this.client.set(
+      `${LOGIN_CHALLENGE_PREFIX}${jti}`,
+      userId,
+      'EX',
+      ttlSeconds,
+    );
+  }
+
+  async getLoginChallenge(jti: string): Promise<string | null> {
+    return this.client.get(`${LOGIN_CHALLENGE_PREFIX}${jti}`);
+  }
+
+  async deleteLoginChallenge(jti: string): Promise<void> {
+    await this.client.del(`${LOGIN_CHALLENGE_PREFIX}${jti}`);
   }
 }

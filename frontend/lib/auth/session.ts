@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { AuthUser } from "./backend";
 import { ADMIN_USER_HEADER, isAdminUser } from "./constants";
+import { hasAnyPermission } from "./permissions";
+import { getAdminLandingPath } from "@/config/admin";
 
 /**
  * Reads the admin user verified by proxy.ts. The proxy overwrites this header
@@ -28,3 +30,17 @@ export const requireAdminUser = cache(async (): Promise<AuthUser> => {
 
   return user;
 });
+
+/**
+ * Server-side guard for admin pages. Users without any of the required
+ * permissions are redirected to the first page they can access.
+ */
+export const requireAdminPagePermission = cache(
+  async (required: readonly string[]): Promise<AuthUser> => {
+    const user = await requireAdminUser();
+    if (!hasAnyPermission(user, required)) {
+      redirect(getAdminLandingPath(user));
+    }
+    return user;
+  },
+);

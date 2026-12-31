@@ -127,7 +127,7 @@ export function WhatsAppConcierge() {
               </button>
 
               <a
-                href="#packages"
+                href="/packages"
                 onClick={() => setOpen(false)}
                 className="group/action flex w-full items-center gap-3 rounded-xs border border-outline-variant/50 px-3 py-2.5 text-left transition-colors duration-150 hover:border-primary/40 hover:bg-surface-low"
               >
@@ -146,7 +146,7 @@ export function WhatsAppConcierge() {
               </a>
 
               <a
-                href="#events"
+                href="/events"
                 onClick={() => setOpen(false)}
                 className="group/action flex w-full items-center gap-3 rounded-xs border border-outline-variant/50 px-3 py-2.5 text-left transition-colors duration-150 hover:border-primary/40 hover:bg-surface-low"
               >

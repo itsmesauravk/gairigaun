@@ -227,8 +227,8 @@ export class BookingsService {
         `INSERT INTO bookings
            (reference, guest_name, guest_email, guest_phone, item, type,
             villa_id, package_id, event_id, check_in, check_out, guests,
-            amount, deposit, status, notes, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'admin')
+            amount, deposit, status, notes, admin_notes, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'admin')
          RETURNING *`,
         [
           reference,
@@ -247,6 +247,7 @@ export class BookingsService {
           dto.deposit ?? 0,
           dto.status ?? 'pending',
           dto.notes?.trim() || null,
+          dto.adminNotes?.trim() || null,
         ],
       );
       return mapBooking(result.rows[0]);
@@ -283,6 +284,7 @@ export class BookingsService {
          deposit = $14,
          status = $15,
          notes = $16,
+         admin_notes = $17,
          updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
@@ -313,6 +315,9 @@ export class BookingsService {
         dto.notes !== undefined
           ? dto.notes?.trim() || null
           : (existing.notes ?? null),
+        dto.adminNotes !== undefined
+          ? dto.adminNotes?.trim() || null
+          : (existing.adminNotes ?? null),
       ],
     );
     return mapBooking(result.rows[0]);
@@ -333,13 +338,20 @@ export class BookingsService {
       this.db.query<{
         bookings_this_month: number;
         pending: number;
+        pending_bookings: number;
+        pending_event_enquiries: number;
         active_packages: number;
         published_villas: number;
       }>(
         `SELECT
            (SELECT COUNT(*)::int FROM bookings
             WHERE date_trunc('month', created_at) = date_trunc('month', NOW())) AS bookings_this_month,
-           (SELECT COUNT(*)::int FROM bookings WHERE status = 'pending') AS pending,
+           (
+             (SELECT COUNT(*)::int FROM bookings WHERE status = 'pending') +
+             (SELECT COUNT(*)::int FROM event_enquiries WHERE status = 'pending')
+           ) AS pending,
+           (SELECT COUNT(*)::int FROM bookings WHERE status = 'pending') AS pending_bookings,
+           (SELECT COUNT(*)::int FROM event_enquiries WHERE status = 'pending') AS pending_event_enquiries,
            (SELECT COUNT(*)::int FROM packages WHERE active = TRUE) AS active_packages,
            (SELECT COUNT(*)::int FROM villas WHERE status = 'published') AS published_villas`,
       ),
@@ -377,6 +389,8 @@ export class BookingsService {
       stats: {
         bookingsThisMonth: row?.bookings_this_month ?? 0,
         pendingEnquiries: row?.pending ?? 0,
+        pendingBookings: row?.pending_bookings ?? 0,
+        pendingEventEnquiries: row?.pending_event_enquiries ?? 0,
         activePackages: row?.active_packages ?? 0,
         publishedVillas: row?.published_villas ?? 0,
       },

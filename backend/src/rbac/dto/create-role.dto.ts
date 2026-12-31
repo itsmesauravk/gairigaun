@@ -17,7 +17,7 @@ export class CreateRoleDto {
   @IsString()
   @Matches(/^[a-z][a-z0-9_]*$/, {
     message:
-      'Role name must start with a letter and use lowercase letters, numbers, or underscores',
+      'Role name must start with a lowercase letter and use only lowercase letters, numbers, or underscores (for example, journal_manager)',
   })
   @MaxLength(60)
   name!: string;

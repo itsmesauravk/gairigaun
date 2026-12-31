@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { AdminTeamView } from "@/components/admin/AdminTeamView";
-import { requireAdminUser } from "@/lib/auth/session";
+import { requireAdminPagePermission } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "Team & roles",
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminTeamPage() {
-  const user = await requireAdminUser();
+  const user = await requireAdminPagePermission(["team.view"]);
 
   return (
     <div className="space-y-6">

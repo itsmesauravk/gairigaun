@@ -19,6 +19,8 @@ function isActivePath(pathname: string, href: string): boolean {
 type AdminSidebarProps = {
   user: AuthUser;
   pathname: string;
+  pendingBookings?: number;
+  pendingEnquiries?: number;
   onNavigate?: () => void;
   onClose?: () => void;
   className?: string;
@@ -27,13 +29,26 @@ type AdminSidebarProps = {
 export function AdminSidebar({
   user,
   pathname,
+  pendingBookings = 0,
+  pendingEnquiries = 0,
   onNavigate,
   onClose,
   className,
 }: AdminSidebarProps) {
   const website = useWebsiteConfig();
-  const groups = getAdminNavigation(user.roles, website.features);
+  const groups = getAdminNavigation(
+    user.roles,
+    website.features,
+    user.permissions,
+  );
   const isSuperAdmin = user.roles.includes("super_admin");
+  const roleLabel = isSuperAdmin
+    ? "Super admin"
+    : (user.roles[0] ?? "member")
+        .split("_")
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" ");
 
   return (
     <aside
@@ -84,6 +99,12 @@ export function AdminSidebar({
             <ul className="space-y-1">
               {group.items.map((item) => {
                 const active = isActivePath(pathname, item.href);
+                const unread =
+                  item.badge === "pendingBookings"
+                    ? pendingBookings
+                    : item.badge === "unreadEnquiries"
+                      ? pendingEnquiries
+                      : 0;
                 return (
                   <li key={item.href}>
                     <Link
@@ -107,6 +128,19 @@ export function AdminSidebar({
                       <span className="type-label-md uppercase tracking-[0.08em]">
                         {item.label}
                       </span>
+                      {unread > 0 ? (
+                        <span
+                          aria-label={`${unread} unread`}
+                          className={cn(
+                            "type-label-sm ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 tabular-nums",
+                            active
+                              ? "bg-on-primary text-primary"
+                              : "bg-secondary text-on-secondary",
+                          )}
+                        >
+                          {unread > 99 ? "99+" : unread}
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 );
@@ -137,14 +171,18 @@ export function AdminSidebar({
             size="md"
             tone={isSuperAdmin ? "secondary" : "primary"}
           />
-          <div className="min-w-0 flex-1">
+          <Link
+            href="/admin/profile"
+            onClick={onNavigate}
+            className="min-w-0 flex-1 rounded-xs transition-colors hover:text-primary"
+          >
             <p className="type-label-md truncate text-on-surface">
               {user.displayName}
             </p>
             <p className="type-body-sm truncate text-on-surface-variant">
-              {isSuperAdmin ? "Super admin" : "Admin"}
+              {roleLabel}
             </p>
-          </div>
+          </Link>
           <LogoutButton compact variant="ghost" size="sm" />
         </div>
       </div>

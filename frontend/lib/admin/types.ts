@@ -24,6 +24,7 @@ export type Booking = {
   createdAt: string;
   updatedAt?: string;
   notes?: string;
+  adminNotes?: string;
   interest?: string;
   source?: string;
 };
@@ -86,6 +87,7 @@ export type GalleryRecord = {
   videoSrc?: string;
   poster?: string;
   status: "published" | "draft";
+  pinned?: boolean;
   sortOrder?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -200,6 +202,8 @@ export type RoleRecord = {
   id: string;
   name: string;
   description: string | null;
+  isSystem?: boolean;
+  createdAt?: string;
   permissions: { id: string; key: string; description: string | null }[];
 };
 
@@ -207,6 +211,13 @@ export type PermissionRecord = {
   id: string;
   key: string;
   description: string | null;
+};
+
+export type PermissionCatalogEntry = {
+  key: string;
+  label: string;
+  description: string;
+  group: string;
 };
 
 export type SettingsResponse = {

@@ -42,21 +42,21 @@ export class AdminNewsletterController {
   constructor(private readonly newsletter: NewsletterService) {}
 
   @Get()
-  @Permissions('content.view')
+  @Permissions('content.newsletter.view')
   @ApiOperation({ summary: 'List newsletter subscribers' })
   list(@Query() query: ListSubscribersQueryDto) {
     return this.newsletter.list(query);
   }
 
   @Patch(':id/unsubscribe')
-  @Permissions('content.publish')
+  @Permissions('content.newsletter.manage')
   @ApiOperation({ summary: 'Mark a subscriber as unsubscribed' })
   unsubscribe(@Param('id', ParseUUIDPipe) id: string) {
     return this.newsletter.unsubscribe(id);
   }
 
   @Delete(':id')
-  @Permissions('content.publish')
+  @Permissions('content.newsletter.manage')
   @ApiOperation({ summary: 'Delete a subscriber' })
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.newsletter.remove(id);

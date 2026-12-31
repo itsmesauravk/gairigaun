@@ -169,6 +169,14 @@ export class CreateAdminBookingDto {
   @MaxLength(2000)
   notes?: string;
 
+  @ApiPropertyOptional({
+    description: 'Internal admin-only notes, never shown to guests.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  adminNotes?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

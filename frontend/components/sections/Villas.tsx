@@ -7,11 +7,15 @@ import { ImageFrame } from "@/components/ui/ImageFrame";
 import { Reveal } from "@/components/ui/Reveal";
 import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { GuestsIcon, LeafIcon } from "@/components/ui/icons";
+import { ArrowRightIcon, GuestsIcon, LeafIcon } from "@/components/ui/icons";
 import { useSiteActions } from "@/components/site/SiteActions";
 import { formatNpr } from "@/lib/format";
 
-export function Villas() {
+export function Villas({
+  showViewMore = true,
+}: {
+  showViewMore?: boolean;
+}) {
   const { openBooking, villas } = useSiteActions();
 
   return (
@@ -38,7 +42,11 @@ export function Villas() {
         <div className="mt-12 flex flex-col gap-8">
           {villas.map((villa, index) => (
           <Reveal key={villa.id} delay={index * 0.07} className="h-full">
-            <Card variant="interactive" className={`grid grid-cols-1 items-center gap-0 md:grid-cols-2 ${index % 2 ? "md:[&>div:first-child]:order-2" : ""}`}>
+            <Card
+              id={`villa-${villa.id}`}
+              variant="interactive"
+              className={`grid scroll-mt-28 grid-cols-1 items-center gap-0 md:grid-cols-2 ${index % 2 ? "md:[&>div:first-child]:order-2" : ""}`}
+            >
               <div className="relative">
                 <ImageFrame
                   src={villa.image}
@@ -133,6 +141,19 @@ export function Villas() {
           </Button>
         </div>
       )}
+
+      {showViewMore ? (
+        <div className="mt-10 flex justify-center">
+          <Button
+            href="/villas"
+            variant="primary"
+            size="md"
+            iconRight={<ArrowRightIcon className="h-4 w-4" />}
+          >
+            View more
+          </Button>
+        </div>
+      ) : null}
     </Section>
   );
 }

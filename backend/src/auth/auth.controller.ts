@@ -4,6 +4,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -15,6 +16,8 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterSuperAdminDto } from './dto/register-super-admin.dto';
 import { RegisterDto } from './dto/register.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface';
 
 @ApiTags('Auth')
@@ -51,9 +54,21 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Login and receive access and refresh tokens' })
+  @ApiOperation({
+    summary:
+      'Login with email and password; all workspace/admin accounts receive an OTP challenge',
+  })
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
+  }
+
+  @Post('verify-otp')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Verify the login OTP and receive access and refresh tokens',
+  })
+  verifyOtp(@Body() dto: VerifyOtpDto) {
+    return this.auth.verifyOtp(dto);
   }
 
   @Post('refresh')
@@ -76,5 +91,16 @@ export class AuthController {
   @ApiOperation({ summary: 'Get the currently authenticated user' })
   me(@CurrentUser() user: AuthenticatedUser) {
     return user;
+  }
+
+  @Patch('me')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update the current user profile or password' })
+  updateMe(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    return this.auth.updateProfile(user.id, dto);
   }
 }
