@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "@/components/ui/AppImage";
 import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
 

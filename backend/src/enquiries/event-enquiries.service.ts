@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { QueryResultRow } from 'pg';
 import { toIsoDate, toIsoTimestamp } from '../common/utils/dates';
 import { createReference } from '../common/utils/reference';
 import { DatabaseService } from '../database/database.service';
+import { MailService } from '../mail/mail.service';
+import { eventEnquiryReceivedTemplate } from '../mail/templates';
 import {
   CreateEventEnquiryDto,
   ListEventEnquiriesQueryDto,
@@ -44,7 +46,12 @@ function mapEnquiry(row: EnquiryRow) {
 
 @Injectable()
 export class EventEnquiriesService {
-  constructor(private readonly db: DatabaseService) {}
+  private readonly logger = new Logger(EventEnquiriesService.name);
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly mail: MailService,
+  ) {}
 
   async create(dto: CreateEventEnquiryDto) {
     const reference = createReference('EV');
@@ -65,7 +72,30 @@ export class EventEnquiriesService {
         dto.notes?.trim() || null,
       ],
     );
-    return { ok: true, reference: result.rows[0].reference };
+    const enquiry = result.rows[0];
+    try {
+      await this.mail.sendTemplate(
+        eventEnquiryReceivedTemplate,
+        {
+          name: enquiry.name,
+          reference: enquiry.reference,
+          eventType: enquiry.event_type,
+          date: dto.date,
+          guests: enquiry.guests,
+          organisation: enquiry.organisation,
+          notes: enquiry.notes,
+        },
+        { to: enquiry.email, tags: ['enquiries'] },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to send event enquiry email for ${enquiry.reference}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+
+    return { ok: true, reference: enquiry.reference };
   }
 
   async list(query: ListEventEnquiriesQueryDto) {

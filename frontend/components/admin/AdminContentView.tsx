@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/AppImage";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
+import {
+  useRefreshWebsiteConfig,
+  useWebsiteConfig,
+} from "@/components/site/WebsiteConfigProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -25,8 +28,12 @@ import type {
   SubscriberRecord,
 } from "@/lib/admin/types";
 import { sectionDescriptions } from "@/lib/admin/sample-data";
+import { defaultWebsiteConfig } from "@/config/website";
 import { formatIsoDate } from "@/lib/format";
-import type { WebsiteConfig } from "@/lib/site-config/types";
+import {
+  websiteFeatureKeys,
+  type WebsiteFeatures,
+} from "@/lib/site-config/types";
 import { AdminDataTable, type AdminColumn } from "./AdminDataTable";
 import { AdminEmptyState } from "./AdminEmptyState";
 import { AdminIcon } from "./AdminIcon";
@@ -143,19 +150,24 @@ function sortGalleryItems(items: GalleryRecord[]): GalleryRecord[] {
 
 function featureEntries(
   profile: Record<string, unknown>,
-  fallbackFeatures: WebsiteConfig["features"],
+  fallbackFeatures: WebsiteFeatures,
 ): [string, boolean][] {
-  const features = profile.features;
-  if (features && typeof features === "object" && !Array.isArray(features)) {
-    return Object.entries(features as Record<string, unknown>)
-      .filter(([, value]) => typeof value === "boolean")
-      .map(([key, value]) => [key, value as boolean]);
-  }
-  return Object.entries(fallbackFeatures);
+  const rawFeatures = profile.features;
+  const features =
+    rawFeatures && typeof rawFeatures === "object" && !Array.isArray(rawFeatures)
+      ? (rawFeatures as Record<string, unknown>)
+      : {};
+  return websiteFeatureKeys.map((key) => [
+    key,
+    typeof features[key] === "boolean"
+      ? (features[key] as boolean)
+      : fallbackFeatures[key],
+  ]);
 }
 
 export function AdminContentView({ currentUser }: { currentUser: AuthUser }) {
   const website = useWebsiteConfig();
+  const refreshWebsiteConfig = useRefreshWebsiteConfig();
 
   const canViewSections = hasPermission(currentUser, "settings.view");
   const canManageSections = hasPermission(currentUser, "settings.manage");
@@ -202,9 +214,8 @@ export function AdminContentView({ currentUser }: { currentUser: AuthUser }) {
   );
   const [loading, setLoading] = useState(true);
 
-  const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
   const [sections, setSections] = useState<[string, boolean][]>(() =>
-    Object.entries(website.features),
+    featureEntries({}, defaultWebsiteConfig.features),
   );
   const [savingSections, setSavingSections] = useState(false);
 
@@ -290,9 +301,11 @@ export function AdminContentView({ currentUser }: { currentUser: AuthUser }) {
       ] = results;
 
       if (settingsRes.status === "fulfilled" && settingsRes.value) {
-        setProfile(settingsRes.value.clientProfile);
         setSections(
-          featureEntries(settingsRes.value.clientProfile, website.features),
+          featureEntries(
+            settingsRes.value.clientProfile,
+            defaultWebsiteConfig.features,
+          ),
         );
       } else if (settingsRes.status === "rejected") {
         toast.error(
@@ -336,7 +349,6 @@ export function AdminContentView({ currentUser }: { currentUser: AuthUser }) {
       active = false;
     };
   }, [
-    website.features,
     canViewSections,
     canViewEvents,
     canViewGallery,
@@ -369,17 +381,17 @@ export function AdminContentView({ currentUser }: { currentUser: AuthUser }) {
   async function saveSections() {
     setSavingSections(true);
     try {
-      const updated = await adminFetch<SettingsResponse>("settings", {
-        method: "PUT",
-        body: JSON.stringify({
-          clientProfile: {
-            ...(profile ?? {}),
-            features: Object.fromEntries(sections),
-          },
-        }),
-      });
-      setProfile(updated.clientProfile);
-      setSections(featureEntries(updated.clientProfile, website.features));
+      const updated = await adminFetch<SettingsResponse>(
+        "settings/page-sections",
+        {
+          method: "PUT",
+          body: JSON.stringify({ features: Object.fromEntries(sections) }),
+        },
+      );
+      setSections(
+        featureEntries(updated.clientProfile, defaultWebsiteConfig.features),
+      );
+      await refreshWebsiteConfig();
       toast.success("Home page sections saved.");
     } catch (error) {
       toast.error(

@@ -4,6 +4,7 @@ import type {
   ReactNode,
 } from "react";
 import { cn } from "@/lib/cn";
+import AppLink from "./AppLink";
 
 type Variant = "primary" | "secondary" | "outline" | "outlineLight" | "ghost" | "inverse";
 type Size = "sm" | "md" | "lg";
@@ -80,9 +81,9 @@ export function Button({
   if ("href" in props && props.href !== undefined) {
     const { href, ...anchorProps } = props as ButtonAsAnchor;
     return (
-      <a href={href} className={classes} {...anchorProps}>
+      <AppLink href={href} className={classes} {...anchorProps}>
         {content}
-      </a>
+      </AppLink>
     );
   }
 

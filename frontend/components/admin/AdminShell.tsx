@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { useLocation } from "react-router-dom";
 import { adminFetch } from "@/lib/admin/api";
 import type { AuthUser } from "@/lib/auth/backend";
 import { hasPermission } from "@/lib/auth/permissions";
@@ -15,7 +15,7 @@ export function AdminShell({
   user: AuthUser;
   children: ReactNode;
 }) {
-  const pathname = usePathname();
+  const { pathname } = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pendingBookings, setPendingBookings] = useState(0);
   const [pendingEnquiries, setPendingEnquiries] = useState(0);

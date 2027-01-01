@@ -9,13 +9,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { Package, Review, Villa } from "@/lib/content";
+import { publicApiFetch } from "@/lib/api/backend";
 import {
-  defaultPackages,
-  villas as defaultVillas,
-  type Package,
-  type Review,
-  type Villa,
-} from "@/lib/content";
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "./WebsiteConfigProvider";
 import { BookingModal, type BookingInitial } from "./BookingModal";
 import { PaymentModal, type PaymentInitial } from "./PaymentModal";
 import { ReviewModal } from "./ReviewModal";
@@ -32,6 +31,9 @@ type SiteActionsContextValue = {
   recentReview: Review | null;
 };
 
+const EMPTY_PACKAGES: Package[] = [];
+const EMPTY_VILLAS: Villa[] = [];
+
 const SiteActionsContext = createContext<SiteActionsContextValue | null>(null);
 
 export function useSiteActions(): SiteActionsContextValue {
@@ -46,17 +48,22 @@ type BookingState = { initial?: BookingInitial } | null;
 type PaymentState = { initial?: PaymentInitial } | null;
 
 export function SiteActionsProvider({ children }: { children: ReactNode }) {
+  const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  const packagesEnabled = configReady && website.features.packages;
+  const villasEnabled = configReady && website.features.villas;
   const [booking, setBooking] = useState<BookingState>(null);
   const [payment, setPayment] = useState<PaymentState>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [packageManagerOpen, setPackageManagerOpen] = useState(false);
-  const [packages, setPackages] = useState<Package[]>(defaultPackages);
-  const [villas, setVillas] = useState<Villa[]>(defaultVillas);
+  const [packages, setPackages] = useState<Package[]>([]);
+  const [villas, setVillas] = useState<Villa[]>([]);
   const [recentReview, setRecentReview] = useState<Review | null>(null);
 
   useEffect(() => {
+    if (!packagesEnabled) return;
     let cancelled = false;
-    fetch("/api/packages", { cache: "no-store" })
+    publicApiFetch("/api/packages", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { packages?: Package[] } | null) => {
         if (!cancelled && Array.isArray(data?.packages)) {
@@ -64,10 +71,18 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        // Keep the built-in packages if the local store is unavailable.
+        // Leave the list empty when the backend is unavailable.
       });
 
-    fetch("/api/villas", { cache: "no-store" })
+    return () => {
+      cancelled = true;
+    };
+  }, [packagesEnabled]);
+
+  useEffect(() => {
+    if (!villasEnabled) return;
+    let cancelled = false;
+    publicApiFetch("/api/villas", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: Villa[] | { villas?: Villa[] } | null) => {
         const nextVillas = Array.isArray(data)
@@ -80,13 +95,13 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        // Keep the built-in villas if the API is unavailable.
+        // Leave the list empty when the backend is unavailable.
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [villasEnabled]);
 
   const openBooking = useCallback((initial?: BookingInitial) => {
     setPayment(null);
@@ -114,15 +129,18 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
     setRecentReview(review);
   }, []);
 
+  const activePackages = packagesEnabled ? packages : EMPTY_PACKAGES;
+  const activeVillas = villasEnabled ? villas : EMPTY_VILLAS;
+
   const value = useMemo<SiteActionsContextValue>(
     () => ({
       openBooking,
       openPayment,
       openReview,
       openPackageManager,
-      packages,
+      packages: activePackages,
       setPackages,
-      villas,
+      villas: activeVillas,
       recentReview,
     }),
     [
@@ -130,8 +148,8 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
       openPayment,
       openReview,
       openPackageManager,
-      packages,
-      villas,
+      activePackages,
+      activeVillas,
       recentReview,
     ],
   );
@@ -144,8 +162,8 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
           open
           onClose={closeBooking}
           initial={booking.initial}
-          packages={packages}
-          villas={villas}
+          packages={activePackages}
+          villas={activeVillas}
           onProceedToPayment={proceedToPayment}
         />
       ) : null}
@@ -154,7 +172,7 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
           open
           onClose={closePayment}
           initial={payment.initial}
-          villas={villas}
+          villas={activeVillas}
         />
       ) : null}
       {reviewOpen ? (
@@ -168,7 +186,7 @@ export function SiteActionsProvider({ children }: { children: ReactNode }) {
         <PackageManagerModal
           open
           onClose={closePackageManager}
-          packages={packages}
+          packages={activePackages}
           onSaved={setPackages}
         />
       ) : null}

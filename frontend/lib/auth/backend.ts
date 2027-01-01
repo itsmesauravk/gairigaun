@@ -1,6 +1,5 @@
-const BACKEND_API_URL = (
-  process.env.BACKEND_API_URL ?? "http://localhost:3000"
-).replace(/\/+$/, "");
+import { apiFetch } from "@/lib/api/client";
+import { isAdminUser } from "./constants";
 
 export type AuthUser = {
   id: string;
@@ -47,17 +46,15 @@ export type BackendResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; message: string };
 
-function backendUrl(path: string): string {
-  return `${BACKEND_API_URL}${path.startsWith("/") ? path : `/${path}`}`;
-}
-
 async function readErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
       message?: string | string[];
+      error?: string;
     };
     if (Array.isArray(body.message)) return body.message.join(", ");
     if (body.message) return body.message;
+    if (body.error) return body.error;
   } catch {
     // Ignore malformed error bodies and use a fallback below.
   }
@@ -65,17 +62,16 @@ async function readErrorMessage(response: Response): Promise<string> {
   return "Authentication request failed";
 }
 
-async function backendFetch(
-  path: string,
-  init: RequestInit = {},
-): Promise<Response> {
-  return fetch(backendUrl(path), {
+function backendFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  return apiFetch(path, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init.headers ?? {}),
-    },
-    signal: AbortSignal.timeout(8000),
+    headers,
+    cache: "no-store",
+    signal: init.signal ?? AbortSignal.timeout(15000),
   });
 }
 
@@ -133,12 +129,12 @@ export async function verifyOtpWithBackend(
 }
 
 export async function refreshWithBackend(
-  refreshToken: string,
+  refreshToken?: string,
 ): Promise<BackendResult<AuthSession>> {
   try {
     const response = await backendFetch("/api/auth/refresh", {
       method: "POST",
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     });
     if (!response.ok) {
       return {
@@ -153,28 +149,45 @@ export async function refreshWithBackend(
   }
 }
 
-export async function logoutWithBackend(refreshToken: string): Promise<void> {
+export async function logoutWithBackend(refreshToken?: string): Promise<void> {
   try {
     await backendFetch("/api/auth/logout", {
       method: "POST",
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     });
   } catch (error) {
     console.error("Failed to revoke refresh token:", error);
   }
 }
 
-export async function fetchCurrentUser(
-  accessToken: string,
-): Promise<AuthUser | null> {
+export async function fetchCurrentUser(): Promise<AuthUser | null> {
   try {
-    const response = await backendFetch("/api/auth/me", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    const response = await backendFetch("/api/auth/me");
     if (!response.ok) return null;
     return (await response.json()) as AuthUser;
-  } catch (error) {
-    console.error("Failed to load current user:", error);
+  } catch {
     return null;
   }
+}
+
+/** Rotates the cookie session and verifies the user still has admin access. */
+export async function refreshAdminSession(): Promise<AuthUser | null> {
+  const result = await refreshWithBackend();
+  if (!result.ok) return null;
+  if (!isAdminUser(result.data.user)) {
+    await logoutWithBackend();
+    return null;
+  }
+  return result.data.user;
+}
+
+/** Resolves the current admin user from the cookie session, refreshing if needed. */
+export async function loadAdminSession(): Promise<AuthUser | null> {
+  const existing = await fetchCurrentUser();
+  if (existing) {
+    if (isAdminUser(existing)) return existing;
+    await logoutWithBackend();
+    return null;
+  }
+  return refreshAdminSession();
 }

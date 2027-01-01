@@ -78,6 +78,22 @@ export const defaultWebsiteConfig: WebsiteConfig = {
     newsletter: true,
   },
   sections: {
+    intro: {
+      eyebrow: "Welcome to the hills",
+      title: "A village pace, minutes from the city",
+      paragraph1:
+        "Tucked into a quiet hillside village in {locality}, {shortName} is only a short drive from Kathmandu's Ring Road — yet the city feels a world away. Here, mornings begin with birdsong, mist settles over the garden, and the day unfolds at the pace of the villagers around you.",
+      paragraph2:
+        "Our eco retreat is built with local stone, timber and rammed earth, and run with the seasons. Fruit and vegetables come from our own garden, rainwater is harvested from the roofs, and every villa opens onto green space where children can run and elders can rest.",
+      fact1Label: "From Kathmandu's Ring Road",
+      fact1Value: "20 min",
+      fact2Label: "Fresh air above the valley",
+      fact2Value: "1,520 m",
+      fact3Label: "Private garden villas",
+      fact3Value: "3",
+      fact4Label: "Garden-to-table produce",
+      fact4Value: "100%",
+    },
     events: {
       eyebrow: "Events",
       title: "Gatherings in the garden.",

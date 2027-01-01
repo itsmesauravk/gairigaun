@@ -77,6 +77,7 @@ export interface BookingRow extends QueryResultRow {
   guest_phone: string | null;
   item: string;
   type: 'stay' | 'package' | 'event' | 'general';
+  intent: 'booking' | 'enquiry';
   villa_id: string | null;
   package_id: string | null;
   event_id: string | null;
@@ -86,7 +87,7 @@ export interface BookingRow extends QueryResultRow {
   amount: number;
   deposit: number;
   amount_paid: number;
-  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
+  status: 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'rejected';
   interest: string | null;
   notes: string | null;
   admin_notes: string | null;
@@ -104,6 +105,7 @@ export function mapBooking(row: BookingRow) {
     guestPhone: row.guest_phone ?? '',
     item: row.item,
     type: row.type,
+    intent: row.intent ?? 'booking',
     villaId: row.villa_id ?? undefined,
     packageId: row.package_id ?? undefined,
     eventId: row.event_id ?? undefined,

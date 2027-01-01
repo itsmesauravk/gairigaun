@@ -48,11 +48,11 @@ The seed script is idempotent: if the email already exists, it keeps the existin
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `SEED_SUPER_ADMIN_EMAIL` | `super@gairigaun.com` | Lowercased before saving |
+| `SEED_SUPER_ADMIN_EMAIL` | `shinchannahara4ku@gmail.com` | Lowercased before saving |
 | `SEED_SUPER_ADMIN_PASSWORD` | `SuperAdmin123!` | Required in production; min 8 chars |
 | `SEED_SUPER_ADMIN_NAME` | `Super Admin` | Display name |
 
-Default credentials for local development: `super@gairigaun.com` / `SuperAdmin123!`. Change `SEED_SUPER_ADMIN_PASSWORD` before using the seed in production.
+Default credentials for local development: `shinchannahara4ku@gmail.com` / `SuperAdmin123!`. Change `SEED_SUPER_ADMIN_PASSWORD` before using the seed in production.
 
 ### Image storage (Backblaze B2)
 
@@ -100,7 +100,7 @@ STORAGE_FORCE_PATH_STYLE=false
 STORAGE_IP_FAMILY=4
 ```
 
-For a custom R2/CDN domain, also add the hostname to `MEDIA_HOSTNAMES` in the frontend environment so `next/image` accepts it.
+The React frontend renders stored image URLs directly with standard `<img>` elements, so a custom R2/CDN domain can be used as-is with no hostname allow-list to configure.
 
 ## Rules
 

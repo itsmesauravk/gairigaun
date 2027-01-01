@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import { Button } from "@/components/ui/Button";
@@ -14,9 +15,12 @@ import {
   StarIcon,
 } from "@/components/ui/icons";
 import { useSiteActions } from "@/components/site/SiteActions";
-import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
+import {
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
-import { seedReviews, type Review } from "@/lib/content";
+import type { Review } from "@/lib/content";
 
 function Stars({ rating, light = false }: { rating: number; light?: boolean }) {
   return (
@@ -47,11 +51,14 @@ function Stars({ rating, light = false }: { rating: number; light?: boolean }) {
 export function Reviews() {
   const { recentReview, openReview } = useSiteActions();
   const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  const enabled = configReady && website.features.reviews;
   const [storedReviews, setStoredReviews] = useState<Review[]>([]);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-    fetch("/api/reviews", { cache: "no-store" })
+    publicApiFetch("/api/reviews", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { reviews?: Review[] } | null) => {
         if (!cancelled && Array.isArray(data?.reviews)) {
@@ -59,18 +66,17 @@ export function Reviews() {
         }
       })
       .catch(() => {
-        // Seed stories still render if the local store cannot be reached.
+        // Leave reviews empty when the API is unavailable.
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   const reviews = useMemo(() => {
     const merged = [
       ...(recentReview ? [recentReview] : []),
       ...storedReviews,
-      ...seedReviews,
     ];
     const seen = new Set<string>();
     return merged.filter((review) => {
@@ -115,6 +121,8 @@ export function Reviews() {
     const total = reviews.reduce((sum, review) => sum + review.rating, 0);
     return (total / reviews.length).toFixed(1);
   }, [reviews]);
+
+  if (!enabled) return null;
 
   return (
     <Section tone="forest" id="reviews" className="relative overflow-hidden">
@@ -208,6 +216,19 @@ export function Reviews() {
                   </figure>
                 </div>
               ))}
+              {reviews.length === 0 ? (
+                <div className="w-full pl-5">
+                  <div className="rounded-xs border border-dashed border-on-primary/25 bg-on-primary/[0.06] p-8 text-center">
+                    <p className="type-title-md text-on-primary">
+                      No guest stories yet.
+                    </p>
+                    <p className="type-body-sm mt-1 text-on-primary/70">
+                      Be the first to share your experience at{" "}
+                      {website.shortName}.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
 

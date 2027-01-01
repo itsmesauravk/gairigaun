@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -72,7 +73,7 @@ export function EventEnquiryForm({
 
   async function onSubmit(values: EventEnquiryValues) {
     try {
-      const response = await fetch("/api/event-enquiries", {
+      const response = await publicApiFetch("/api/event-enquiries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),

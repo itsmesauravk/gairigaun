@@ -1,15 +1,9 @@
-import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/AppLink";
 import { AdminContentView } from "@/components/admin/AdminContentView";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { buttonStyles } from "@/components/ui/Button";
-import { requireAdminPagePermission } from "@/lib/auth/session";
-
-export const metadata: Metadata = {
-  title: "Content",
-};
-
-export const instant = false;
+import { usePageTitle } from "@/components/site/WebsiteConfigProvider";
+import { useRequireAdminPermission } from "@/lib/auth/session";
 
 const contentPagePermissions = [
   "content.view",
@@ -22,8 +16,10 @@ const contentPagePermissions = [
   "settings.view",
 ] as const;
 
-export default async function AdminContentPage() {
-  const user = await requireAdminPagePermission(contentPagePermissions);
+export default function AdminContentPage() {
+  usePageTitle("Content");
+  const user = useRequireAdminPermission(contentPagePermissions);
+  if (!user) return null;
   return (
     <div className="space-y-6">
       <AdminPageHeader

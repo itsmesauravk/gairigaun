@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ArrowRightIcon } from "@/components/ui/icons";
@@ -11,7 +12,11 @@ import { Modal } from "@/components/ui/Modal";
 import { Reveal } from "@/components/ui/Reveal";
 import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { journalPosts, type JournalPost } from "@/lib/content";
+import {
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
+import type { JournalPost } from "@/lib/content";
 
 function displayDate(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
@@ -24,12 +29,16 @@ export function Journal({
 }: {
   showViewMore?: boolean;
 }) {
-  const [posts, setPosts] = useState<JournalPost[]>(journalPosts);
+  const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  const enabled = configReady && website.features.journal;
+  const [posts, setPosts] = useState<JournalPost[]>([]);
   const [activePost, setActivePost] = useState<JournalPost | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-    fetch("/api/journal", { cache: "no-store" })
+    publicApiFetch("/api/journal", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { posts?: JournalPost[] } | null) => {
         if (!cancelled && Array.isArray(data?.posts)) {
@@ -42,13 +51,15 @@ export function Journal({
         }
       })
       .catch(() => {
-        // Keep the built-in journal stories if the API is unavailable.
+        // Leave journal posts empty when the API is unavailable.
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
+
+  if (!enabled) return null;
 
   return (
     <Section tone="tint" id="journal">

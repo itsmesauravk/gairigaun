@@ -1,14 +1,20 @@
-import type { Metadata } from "next";
+import { Navigate } from "react-router-dom";
 import { PublicSiteLayout } from "@/components/layout/PublicSiteLayout";
 import { Villas } from "@/components/sections/Villas";
-
-export const metadata: Metadata = {
-  title: "Villas",
-  description:
-    "Private garden villas at Gairigaun Eco Regency with verandas, valley views and room for couples, families and friends.",
-};
+import {
+  usePageTitle,
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
 
 export default function VillasPage() {
+  const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  usePageTitle("Villas");
+
+  if (!configReady) return null;
+  if (!website.features.villas) return <Navigate to="/" replace />;
+
   return (
     <PublicSiteLayout>
       <main className="flex-1 pt-20 md:pt-24">

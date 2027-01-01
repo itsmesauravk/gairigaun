@@ -1,6 +1,11 @@
 import type { AdminIconName } from "@/config/admin";
 
-export type BookingStatus = "pending" | "confirmed" | "completed" | "cancelled";
+export type BookingStatus =
+  | "pending"
+  | "confirmed"
+  | "completed"
+  | "cancelled"
+  | "rejected";
 export type BookingType = "stay" | "package" | "event" | "general";
 
 export type Booking = {
@@ -11,6 +16,7 @@ export type Booking = {
   guestPhone: string;
   item: string;
   type: BookingType;
+  intent?: "booking" | "enquiry";
   villaId?: string;
   packageId?: string;
   eventId?: string;

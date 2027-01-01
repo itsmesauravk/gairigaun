@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/AppLink";
 import {
   addDays,
   addMonths,
@@ -64,6 +64,12 @@ const bookingStatusStyles: Record<Booking["status"], BookingStyle> = {
     dot: "bg-error",
     accent: "border-l-error",
     label: "Cancelled",
+  },
+  rejected: {
+    chip: "border-l-error bg-error/10 text-error line-through",
+    dot: "bg-error",
+    accent: "border-l-error",
+    label: "Rejected",
   },
 };
 
@@ -198,17 +204,34 @@ export function AdminBookingsCalendar({
   const [selectedDateOverride, setSelectedDateOverride] = useState<
     string | null
   >(null);
+  // Status chips in the legend can hide or show rows, e.g. hide cancelled.
+  const [hiddenStatuses, setHiddenStatuses] = useState<Set<string>>(
+    () => new Set(),
+  );
   const selectedDate = selectedDateOverride ?? defaultSelection;
   const fallbackDate = parseISO(defaultSelection);
   const month =
     monthOverride ??
     startOfMonth(isValid(fallbackDate) ? fallbackDate : new Date());
 
+  function toggleStatus(key: string) {
+    setHiddenStatuses((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   const entriesByDate = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
-    for (const booking of bookings) addBookingDates(map, booking);
+    for (const booking of bookings) {
+      if (hiddenStatuses.has(`booking:${booking.status}`)) continue;
+      addBookingDates(map, booking);
+    }
     for (const enquiry of enquiries) {
       if (!enquiry.date) continue;
+      if (hiddenStatuses.has(`enquiry:${enquiry.status}`)) continue;
       addEntry(map, enquiry.date, {
         kind: "enquiry",
         key: `enquiry-${enquiry.id}`,
@@ -216,7 +239,7 @@ export function AdminBookingsCalendar({
       });
     }
     return map;
-  }, [bookings, enquiries]);
+  }, [bookings, enquiries, hiddenStatuses]);
 
   const days = useMemo(
     () =>
@@ -232,8 +255,23 @@ export function AdminBookingsCalendar({
     ? format(parseISO(selectedDate), "EEEE, d MMMM yyyy")
     : selectedDate;
 
+  const monthEntryCount = useMemo(() => {
+    let count = 0;
+    for (const day of days) {
+      if (!isSameMonth(day, month)) continue;
+      count += entriesByDate.get(format(day, "yyyy-MM-dd"))?.length ?? 0;
+    }
+    return count;
+  }, [days, month, entriesByDate]);
+
   const bookingCounts = useMemo<Record<Booking["status"], number>>(() => {
-    const counts = { pending: 0, confirmed: 0, completed: 0, cancelled: 0 };
+    const counts = {
+      pending: 0,
+      confirmed: 0,
+      completed: 0,
+      cancelled: 0,
+      rejected: 0,
+    };
     for (const booking of bookings) counts[booking.status] += 1;
     return counts;
   }, [bookings]);
@@ -257,6 +295,14 @@ export function AdminBookingsCalendar({
     setSelectedDateOverride(iso);
   }
 
+  function moveSelectedDay(offset: number) {
+    const parsed = parseISO(selectedDate);
+    const base = isValid(parsed) ? parsed : new Date();
+    const next = addDays(base, offset);
+    setMonthOverride(startOfMonth(next));
+    setSelectedDateOverride(format(next, "yyyy-MM-dd"));
+  }
+
   if (loading && bookings.length === 0 && enquiries.length === 0) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-xs border border-outline-variant/60 bg-surface-lowest px-6 py-16 text-on-surface-variant">
@@ -276,7 +322,10 @@ export function AdminBookingsCalendar({
               {format(month, "MMMM yyyy")}
             </h2>
             <p className="type-body-sm mt-1 text-on-surface-variant">
-              Every requested stay, package and event — color-coded by status.
+              Every requested stay, package and event — color-coded by status.{" "}
+              {monthEntryCount > 0
+                ? `${monthEntryCount} day ${monthEntryCount === 1 ? "entry" : "entries"} in view.`
+                : "No requests in this month."}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -321,21 +370,31 @@ export function AdminBookingsCalendar({
                   Booking["status"],
                   BookingStyle,
                 ][]
-              ).map(([status, style]) => (
-                <span
-                  key={status}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/50 bg-surface-lowest px-2.5 py-1 text-on-surface-variant"
-                >
-                  <span
-                    aria-hidden
-                    className={cn("h-2 w-2 rounded-full", style.dot)}
-                  />
-                  <span className="type-label-sm">{style.label}</span>
-                  <span className="type-label-sm tabular-nums text-outline">
-                    {bookingCounts[status]}
-                  </span>
-                </span>
-              ))}
+              ).map(([status, style]) => {
+                const hidden = hiddenStatuses.has(`booking:${status}`);
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => toggleStatus(`booking:${status}`)}
+                    aria-pressed={!hidden}
+                    title={hidden ? `Show ${style.label} bookings` : `Hide ${style.label} bookings`}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border border-outline-variant/50 bg-surface-lowest px-2.5 py-1 text-on-surface-variant transition-colors hover:border-primary/50",
+                      hidden && "opacity-40 line-through",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn("h-2 w-2 rounded-full", style.dot)}
+                    />
+                    <span className="type-label-sm">{style.label}</span>
+                    <span className="type-label-sm tabular-nums text-outline">
+                      {bookingCounts[status]}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="rounded-xs border border-outline-variant/50 bg-surface-low p-3.5">
@@ -353,27 +412,53 @@ export function AdminBookingsCalendar({
                   EventEnquiryRecord["status"],
                   EnquiryStyle,
                 ][]
-              ).map(([status, style]) => (
-                <span
-                  key={status}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/50 bg-surface-lowest px-2.5 py-1 text-on-surface-variant"
-                >
-                  <span
-                    aria-hidden
-                    className={cn("h-2 w-2 rounded-full", style.dot)}
-                  />
-                  <span className="type-label-sm">{style.label}</span>
-                  <span className="type-label-sm tabular-nums text-outline">
-                    {enquiryCounts[status]}
-                  </span>
-                </span>
-              ))}
+              ).map(([status, style]) => {
+                const hidden = hiddenStatuses.has(`enquiry:${status}`);
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => toggleStatus(`enquiry:${status}`)}
+                    aria-pressed={!hidden}
+                    title={hidden ? `Show ${style.label} enquiries` : `Hide ${style.label} enquiries`}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border border-outline-variant/50 bg-surface-lowest px-2.5 py-1 text-on-surface-variant transition-colors hover:border-primary/50",
+                      hidden && "opacity-40 line-through",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn("h-2 w-2 rounded-full", style.dot)}
+                    />
+                    <span className="type-label-sm">{style.label}</span>
+                    <span className="type-label-sm tabular-nums text-outline">
+                      {enquiryCounts[status]}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto pb-1">
-          <div className="min-w-[720px]">
+        {hiddenStatuses.size > 0 ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xs border border-outline-variant/50 bg-surface-low px-3 py-2">
+            <p className="type-body-sm text-on-surface-variant">
+              {hiddenStatuses.size} status filter
+              {hiddenStatuses.size === 1 ? "" : "s"} hidden.
+            </p>
+            <button
+              type="button"
+              onClick={() => setHiddenStatuses(new Set())}
+              className="type-label-sm uppercase text-primary transition-colors hover:text-primary-container"
+            >
+              Show all
+            </button>
+          </div>
+        ) : null}
+
+        <div className="mt-4 pb-1">
+          <div>
             <div className="grid grid-cols-7 gap-1">
               {weekDays.map((day) => (
                 <span
@@ -394,15 +479,21 @@ export function AdminBookingsCalendar({
                 const inMonth = isSameMonth(day, month);
                 if (!inMonth) {
                   return (
-                    <span
+                    <button
                       key={iso}
-                      aria-hidden
-                      className="min-h-28 rounded-xs border border-dashed border-outline-variant/30 bg-surface-low/40 p-2"
+                      type="button"
+                      onClick={() => {
+                        setMonthOverride(startOfMonth(day));
+                        setSelectedDateOverride(iso);
+                      }}
+                      aria-label={`Go to ${format(day, "d MMMM yyyy")}`}
+                      title={`Go to ${format(day, "d MMM yyyy")}`}
+                      className="min-h-16 rounded-xs border border-dashed border-outline-variant/30 bg-surface-low/40 p-1.5 text-left align-top transition-colors hover:border-primary/40 hover:bg-surface-low sm:min-h-24"
                     >
-                      <span className="type-label-sm tabular-nums text-outline/35">
+                      <span className="type-label-sm tabular-nums text-outline/50">
                         {format(day, "d")}
                       </span>
-                    </span>
+                    </button>
                   );
                 }
 
@@ -421,7 +512,7 @@ export function AdminBookingsCalendar({
                       dayEntries.length === 1 ? "entry" : "entries"
                     }`}
                     className={cn(
-                      "flex min-h-28 flex-col gap-1.5 rounded-xs border p-2 text-left align-top transition-colors",
+                      "flex min-h-16 flex-col gap-1 rounded-xs border p-1.5 text-left align-top transition-colors sm:min-h-24",
                       selected
                         ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                         : today
@@ -449,7 +540,25 @@ export function AdminBookingsCalendar({
                         </span>
                       ) : null}
                     </span>
-                    <span className="flex flex-col gap-1">
+                    {dayEntries.length > 0 ? (
+                      <span
+                        aria-hidden
+                        className="flex flex-wrap gap-0.5 sm:hidden"
+                      >
+                        {dayEntries.slice(0, 8).map((entry) => (
+                          <span
+                            key={entry.key}
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              entry.kind === "booking"
+                                ? bookingStatusStyles[entry.booking.status].dot
+                                : enquiryStatusStyles[entry.enquiry.status].dot,
+                            )}
+                          />
+                        ))}
+                      </span>
+                    ) : null}
+                    <span className="hidden flex-col gap-1 sm:flex">
                       {dayEntries
                         .slice(0, MAX_CHIPS_PER_DAY)
                         .map((entry) => {
@@ -461,7 +570,7 @@ export function AdminBookingsCalendar({
                                 key={entry.key}
                                 title={`${entry.booking.reference} · ${entry.booking.item} · ${entry.booking.guestName} (${style.label})`}
                                 className={cn(
-                                  "block truncate rounded-xs border-l-2 px-1.5 py-1 text-[10px] leading-tight",
+                                  "block truncate rounded-xs border-l-2 px-1.5 py-0.5 text-[11px] leading-tight",
                                   style.chip,
                                 )}
                               >
@@ -476,7 +585,7 @@ export function AdminBookingsCalendar({
                               key={entry.key}
                               title={`${entry.enquiry.reference} · ${entry.enquiry.eventType} · ${entry.enquiry.name} (${style.label})`}
                               className={cn(
-                                "block truncate rounded-xs border-l-2 px-1.5 py-1 text-[10px] leading-tight",
+                                "block truncate rounded-xs border-l-2 px-1.5 py-1 text-[11px] leading-tight",
                                 style.chip,
                               )}
                             >
@@ -510,14 +619,30 @@ export function AdminBookingsCalendar({
               day.
             </p>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            iconLeft={<AdminIcon name="refresh" className="h-3.5 w-3.5" />}
-            onClick={goToToday}
-          >
-            Jump to today
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Previous day"
+              onClick={() => moveSelectedDay(-1)}
+              className="flex h-9 w-9 items-center justify-center rounded-xs border border-outline-variant text-on-surface-variant transition-colors hover:border-primary hover:text-primary"
+            >
+              <AdminIcon
+                name="chevronRight"
+                className="h-4 w-4 rotate-180"
+              />
+            </button>
+            <Button variant="outline" size="sm" onClick={goToToday}>
+              Today
+            </Button>
+            <button
+              type="button"
+              aria-label="Next day"
+              onClick={() => moveSelectedDay(1)}
+              className="flex h-9 w-9 items-center justify-center rounded-xs border border-outline-variant text-on-surface-variant transition-colors hover:border-primary hover:text-primary"
+            >
+              <AdminIcon name="chevronRight" className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {selectedEntries.length === 0 ? (

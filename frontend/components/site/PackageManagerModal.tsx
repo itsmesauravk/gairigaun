@@ -7,6 +7,7 @@ import { InputField } from "@/components/ui/InputField";
 import { Modal } from "@/components/ui/Modal";
 import { TextareaField } from "@/components/ui/TextareaField";
 import { RotateCcwIcon, SaveIcon } from "@/components/ui/icons";
+import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import { cn } from "@/lib/cn";
 import { defaultPackages, type Package } from "@/lib/content";
 import { packagesUpdateSchema } from "@/lib/validation";
@@ -59,17 +60,12 @@ export function PackageManagerModal({
 
     setSaving(true);
     try {
-      const response = await fetch("/api/packages", {
+      const result = await adminFetch<{ packages?: Package[] }>("packages", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ packages: parsed.data.packages }),
       });
-      const result = (await response.json()) as {
-        error?: string;
-        packages?: Package[];
-      };
-      if (!response.ok || !result.packages) {
-        throw new Error(result.error ?? "Could not save the packages.");
+      if (!result.packages) {
+        throw new Error("Could not save the packages.");
       }
       onSaved(result.packages);
       toast.success("Packages updated", {
@@ -77,10 +73,10 @@ export function PackageManagerModal({
       });
       onClose();
     } catch (saveError) {
-      const message =
-        saveError instanceof Error
-          ? saveError.message
-          : "Could not save the packages. Please try again.";
+      const message = getAdminErrorMessage(
+        saveError,
+        "Could not save the packages. Please try again.",
+      );
       setError(message);
       toast.error("Packages not saved", { description: message });
     } finally {

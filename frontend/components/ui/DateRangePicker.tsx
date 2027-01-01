@@ -54,10 +54,14 @@ export function DateRangePicker({
 
   function handleSelect(range: DateRange | undefined) {
     onChange({ from: toIso(range?.from), to: toIso(range?.to) });
+    // Keep the calendar open after the first click (check-in) and close it
+    // only when both check-in and check-out are chosen.
     if (range?.from && range?.to) {
       setOpen(false);
     }
   }
+
+  const pickingCheckOut = Boolean(from) && !to;
 
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
@@ -99,11 +103,18 @@ export function DateRangePicker({
             collisionPadding={16}
             className="data-[state=open]:animate-surface-enter data-[state=closed]:hidden z-[120] rounded-xs border border-outline-variant/60 bg-surface-lowest p-3 shadow-warm focus:outline-none"
           >
+            <p className="type-body-sm mb-2 text-on-surface-variant" aria-live="polite">
+              {pickingCheckOut
+                ? "Now pick your check-out date."
+                : "Pick your check-in date, then your check-out date."}
+            </p>
             <DayPicker
               mode="range"
               selected={selected}
               onSelect={handleSelect}
               disabled={{ before: today }}
+              min={1}
+              startMonth={today}
               defaultMonth={selected?.from ?? today}
               numberOfMonths={1}
               showOutsideDays={false}

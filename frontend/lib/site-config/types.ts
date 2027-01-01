@@ -71,6 +71,24 @@ export type WebsiteMetadata = {
   locale: string;
 };
 
+export const websiteIntroCopyKeys = [
+  "eyebrow",
+  "title",
+  "paragraph1",
+  "paragraph2",
+  "fact1Label",
+  "fact1Value",
+  "fact2Label",
+  "fact2Value",
+  "fact3Label",
+  "fact3Value",
+  "fact4Label",
+  "fact4Value",
+] as const;
+
+export type WebsiteIntroCopyKey = (typeof websiteIntroCopyKeys)[number];
+export type WebsiteIntroCopy = Record<WebsiteIntroCopyKey, string>;
+
 export const websiteEventsCopyKeys = [
   "eyebrow",
   "title",
@@ -138,6 +156,7 @@ export type WebsiteEventsCopyKey = (typeof websiteEventsCopyKeys)[number];
 export type WebsiteEventsCopy = Record<WebsiteEventsCopyKey, string>;
 
 export type WebsiteSections = {
+  intro: WebsiteIntroCopy;
   events: WebsiteEventsCopy;
 };
 
@@ -197,6 +216,7 @@ export type SiteProfileInput = {
   };
   features?: Partial<Record<WebsiteFeatureKey, boolean>>;
   sections?: {
+    intro?: Partial<Record<WebsiteIntroCopyKey, string | null>>;
     events?: Partial<Record<WebsiteEventsCopyKey, string | null>>;
   } | null;
 };

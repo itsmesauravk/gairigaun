@@ -3,6 +3,18 @@ import { toIsoTimestamp } from '../common/utils/dates';
 import { DatabaseService } from '../database/database.service';
 import { UpdateSettingsDto } from './dto/settings.dto';
 
+const SITE_FEATURE_KEYS = [
+  'intro',
+  'villas',
+  'packages',
+  'events',
+  'gallery',
+  'journal',
+  'reviews',
+  'visit',
+  'newsletter',
+] as const;
+
 @Injectable()
 export class SettingsService {
   constructor(private readonly db: DatabaseService) {}
@@ -38,6 +50,39 @@ export class SettingsService {
     if (dto.notifications) {
       await this.upsertSetting('notifications', dto.notifications);
     }
+    return this.getAdminSettings();
+  }
+
+  async updatePageSections(features: Record<string, unknown>) {
+    const existing = await this.getSetting('client_profile');
+    const profile =
+      existing && typeof existing === 'object' && !Array.isArray(existing)
+        ? (existing as Record<string, unknown>)
+        : {};
+    const existingFeatures =
+      profile.features &&
+      typeof profile.features === 'object' &&
+      !Array.isArray(profile.features)
+        ? (profile.features as Record<string, unknown>)
+        : {};
+
+    const nextFeatures: Record<string, boolean> = {};
+    for (const key of SITE_FEATURE_KEYS) {
+      const next = features[key];
+      if (typeof next === 'boolean') {
+        nextFeatures[key] = next;
+      } else {
+        nextFeatures[key] =
+          typeof existingFeatures[key] === 'boolean'
+            ? existingFeatures[key]
+            : true;
+      }
+    }
+
+    await this.upsertSetting('client_profile', {
+      ...profile,
+      features: nextFeatures,
+    });
     return this.getAdminSettings();
   }
 

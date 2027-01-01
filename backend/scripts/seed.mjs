@@ -31,7 +31,7 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const DEFAULT_EMAIL = 'super@gairigaun.com';
+const DEFAULT_EMAIL = 'shinchannahara4ku@gmail.com';
 const DEFAULT_PASSWORD = 'SuperAdmin123!';
 const DEFAULT_NAME = 'Super Admin';
 

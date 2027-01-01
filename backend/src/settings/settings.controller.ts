@@ -3,7 +3,11 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '../auth/auth.guard';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { UpdateNotificationsDto, UpdateSettingsDto } from './dto/settings.dto';
+import {
+  UpdateNotificationsDto,
+  UpdatePageSectionsDto,
+  UpdateSettingsDto,
+} from './dto/settings.dto';
 import { SettingsService } from './settings.service';
 
 @ApiTags('Site')
@@ -37,6 +41,13 @@ export class AdminSettingsController {
   @ApiOperation({ summary: 'Update workspace settings' })
   update(@Body() dto: UpdateSettingsDto) {
     return this.settings.update(dto);
+  }
+
+  @Put('page-sections')
+  @Permissions('settings.manage')
+  @ApiOperation({ summary: 'Update public page section visibility' })
+  updatePageSections(@Body() dto: UpdatePageSectionsDto) {
+    return this.settings.updatePageSections(dto.features);
   }
 
   @Patch('notifications')

@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -144,7 +145,7 @@ export function PaymentModal({
         : `${methodLabel(values.method)} wallet ending ${(values.walletId ?? "").replace(/\s/g, "").slice(-4)}`;
 
     try {
-      const response = await fetch("/api/payments", {
+      const response = await publicApiFetch("/api/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

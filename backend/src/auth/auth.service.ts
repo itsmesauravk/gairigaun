@@ -3,16 +3,25 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import {
+  createHmac,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import { QueryResultRow } from 'pg';
 import { durationToSeconds } from '../common/utils/duration';
 import { isUniqueViolation } from '../common/utils/pg-error';
 import { DatabaseService } from '../database/database.service';
+import { MailService } from '../mail/mail.service';
+import { adminLoginOtpTemplate } from '../mail/templates';
 import { RedisService } from '../redis/redis.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -58,13 +67,15 @@ interface OtpChallengePayload {
   type?: string;
 }
 
+const MAX_OTP_ATTEMPTS = 5;
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly jwtSecret: string;
   private readonly refreshSecret: string;
   private readonly accessTtlSeconds: number;
   private readonly refreshTtlSeconds: number;
-  private readonly otpCode: string;
   private readonly otpTtlSeconds: number;
 
   constructor(
@@ -72,6 +83,7 @@ export class AuthService {
     private readonly redis: RedisService,
     private readonly jwt: JwtService,
     private readonly passwords: PasswordService,
+    private readonly mail: MailService,
     config: ConfigService,
   ) {
     this.jwtSecret = config.getOrThrow<string>('JWT_SECRET');
@@ -84,7 +96,6 @@ export class AuthService {
       config.get<string>('REFRESH_EXPIRES_IN'),
       '7d',
     );
-    this.otpCode = config.get<string>('LOGIN_OTP_CODE')?.trim() || '123456';
     this.otpTtlSeconds = durationToSeconds(
       config.get<string>('LOGIN_OTP_EXPIRES_IN'),
       '5m',
@@ -222,14 +233,30 @@ export class AuthService {
       throw new UnauthorizedException('Invalid verification session');
     }
 
-    const storedUserId = await this.redis.getLoginChallenge(payload.jti);
-    if (!storedUserId || storedUserId !== payload.sub) {
+    const challenge = await this.redis.getLoginChallenge(payload.jti);
+    if (!challenge || challenge.userId !== payload.sub) {
       throw new UnauthorizedException(
         'Verification session has expired. Please sign in again.',
       );
     }
+    if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
+      await this.redis.deleteLoginChallenge(payload.jti);
+      throw new UnauthorizedException(
+        'Too many invalid verification attempts. Please sign in again.',
+      );
+    }
 
-    if (!this.codesMatch(dto.code, this.otpCode)) {
+    const providedHash = this.hashOtp(payload.jti, dto.code);
+    if (!this.codesMatch(providedHash, challenge.codeHash)) {
+      const updated = await this.redis.incrementLoginChallengeAttempts(
+        payload.jti,
+      );
+      if (!updated || updated.attempts >= MAX_OTP_ATTEMPTS) {
+        await this.redis.deleteLoginChallenge(payload.jti);
+        throw new UnauthorizedException(
+          'Too many invalid verification attempts. Please sign in again.',
+        );
+      }
       throw new UnauthorizedException('Invalid verification code');
     }
 
@@ -301,14 +328,21 @@ export class AuthService {
     return { success: true };
   }
 
-  async authenticate(header?: string): Promise<AuthenticatedUser> {
-    if (!header?.startsWith('Bearer ')) {
+  async authenticate(
+    header?: string,
+    cookieToken?: string,
+  ): Promise<AuthenticatedUser> {
+    let token: string | undefined;
+    if (header?.startsWith('Bearer ')) {
+      token = header.slice(7).trim();
+    } else if (cookieToken?.trim()) {
+      token = cookieToken.trim();
+    }
+    if (!token) {
       throw new UnauthorizedException(
         'Missing or invalid Authorization header',
       );
     }
-    const token = header.slice(7).trim();
-    if (!token) throw new UnauthorizedException('Missing access token');
 
     const payload = await this.verifyToken<AccessTokenPayload>(
       token,
@@ -418,16 +452,54 @@ export class AuthService {
 
   private async createLoginChallenge(user: AuthenticatedUser) {
     const jti = randomUUID();
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
     const challengeToken = await this.jwt.signAsync(
       { sub: user.id, jti, type: 'otp' },
       { secret: this.jwtSecret, expiresIn: this.otpTtlSeconds },
     );
-    await this.redis.setLoginChallenge(jti, user.id, this.otpTtlSeconds);
+    await this.redis.setLoginChallenge(
+      jti,
+      {
+        userId: user.id,
+        codeHash: this.hashOtp(jti, code),
+        attempts: 0,
+      },
+      this.otpTtlSeconds,
+    );
+
+    try {
+      await this.mail.sendTemplate(
+        adminLoginOtpTemplate,
+        {
+          displayName: user.displayName,
+          code,
+          expiresInMinutes: Math.max(1, Math.ceil(this.otpTtlSeconds / 60)),
+        },
+        { to: user.email, tags: ['auth'] },
+      );
+    } catch (error) {
+      await this.redis.deleteLoginChallenge(jti);
+      this.logger.error(
+        `Failed to send admin login OTP for user ${user.id}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        'Unable to send the verification code. Please try again later.',
+      );
+    }
+
     return {
       requiresOtp: true as const,
       challengeToken,
       expiresIn: this.otpTtlSeconds,
     };
+  }
+
+  private hashOtp(jti: string, code: string): string {
+    return createHmac('sha256', this.jwtSecret)
+      .update(`${jti}:${code}`)
+      .digest('hex');
   }
 
   private codesMatch(provided: string, expected: string): boolean {

@@ -1,14 +1,20 @@
-import type { Metadata } from "next";
+import { Navigate } from "react-router-dom";
 import { PublicSiteLayout } from "@/components/layout/PublicSiteLayout";
 import { Packages } from "@/components/sections/Packages";
-
-export const metadata: Metadata = {
-  title: "Packages & Offers",
-  description:
-    "Weekend escapes, team offsite days and family outings at Gairigaun Eco Regency — thoughtful packages with garden meals and quiet hillside views.",
-};
+import {
+  usePageTitle,
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
 
 export default function PackagesPage() {
+  const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  usePageTitle("Packages & Offers");
+
+  if (!configReady) return null;
+  if (!website.features.packages) return <Navigate to="/" replace />;
+
   return (
     <PublicSiteLayout>
       <main className="flex-1 pt-20 md:pt-24">

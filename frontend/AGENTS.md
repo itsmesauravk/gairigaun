@@ -1,17 +1,8 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# Agent notes
 
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
+- This frontend is a React 19 + React Router 7 single-page app built with Vite (`pnpm dev`, `pnpm build`, `pnpm lint`). It is no longer a Next.js app.
+- The NestJS backend lives in `../backend` and runs on `http://localhost:3000`; the frontend dev server runs on `http://localhost:3001`.
+- Configure the API base URL with `VITE_BACKEND_API_URL` (see `.env.example`). All API requests go directly to the backend with `credentials: "include"` so httpOnly auth cookies are sent and rotated.
+- Use `@/components/ui/AppLink` for internal links and `@/components/ui/AppImage` for images instead of adding framework-specific link/image libraries.
+- Admin routes are guarded in the client via `lib/auth/session.tsx`; use `useAdminSession` / `useRequireAdminPermission` in admin pages.
+- Keep the existing design-system components, Tailwind tokens in `app/globals.css`, and copy/config modules consistent with the surrounding code.

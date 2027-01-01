@@ -6,10 +6,21 @@ import {
   HttpCode,
   Patch,
   Post,
+  Req,
+  Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import {
+  REFRESH_COOKIE,
+  clearAuthCookies,
+  getCookie,
+  setAuthCookies,
+} from './auth-cookies';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
@@ -19,6 +30,22 @@ import { RegisterDto } from './dto/register.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface';
+
+type TokenResponse = {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  expiresIn: number;
+};
+
+function hasTokens(result: unknown): result is TokenResponse {
+  return (
+    typeof result === 'object' &&
+    result !== null &&
+    'accessToken' in result &&
+    'refreshToken' in result
+  );
+}
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -36,53 +63,98 @@ export class AuthController {
     summary:
       'Register a super admin (bootstrap when none exists, otherwise requires super admin)',
   })
-  registerSuperAdmin(
+  async registerSuperAdmin(
     @Body() dto: RegisterSuperAdminDto,
+    @Res({ passthrough: true }) response: Response,
     @Headers('authorization') authorization?: string,
   ) {
-    return this.auth.registerSuperAdmin(dto, authorization);
+    const result = await this.auth.registerSuperAdmin(dto, authorization);
+    if (hasTokens(result)) setAuthCookies(response, result);
+    return result;
   }
 
   @Post('bootstrap-super-admin')
   @ApiOperation({ summary: 'Alias for register-super-admin' })
-  bootstrapSuperAdmin(
+  async bootstrapSuperAdmin(
     @Body() dto: RegisterSuperAdminDto,
+    @Res({ passthrough: true }) response: Response,
     @Headers('authorization') authorization?: string,
   ) {
-    return this.auth.registerSuperAdmin(dto, authorization);
+    const result = await this.auth.registerSuperAdmin(dto, authorization);
+    if (hasTokens(result)) setAuthCookies(response, result);
+    return result;
   }
 
   @Post('login')
   @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
     summary:
       'Login with email and password; all workspace/admin accounts receive an OTP challenge',
   })
-  login(@Body() dto: LoginDto) {
-    return this.auth.login(dto);
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.auth.login(dto);
+    if (hasTokens(result)) setAuthCookies(response, result);
+    return result;
   }
 
   @Post('verify-otp')
   @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Verify the login OTP and receive access and refresh tokens',
   })
-  verifyOtp(@Body() dto: VerifyOtpDto) {
-    return this.auth.verifyOtp(dto);
+  async verifyOtp(
+    @Body() dto: VerifyOtpDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.auth.verifyOtp(dto);
+    setAuthCookies(response, result);
+    return result;
   }
 
   @Post('refresh')
   @HttpCode(200)
   @ApiOperation({ summary: 'Rotate refresh token and issue new tokens' })
-  refresh(@Body() dto: RefreshTokenDto) {
-    return this.auth.refresh(dto.refreshToken);
+  async refresh(
+    @Body() dto: RefreshTokenDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const refreshToken =
+      dto?.refreshToken?.trim() ||
+      getCookie(request.headers.cookie, REFRESH_COOKIE);
+    if (!refreshToken) {
+      clearAuthCookies(response);
+      throw new UnauthorizedException('Not authenticated');
+    }
+    try {
+      const result = await this.auth.refresh(refreshToken);
+      setAuthCookies(response, result);
+      return result;
+    } catch (error) {
+      clearAuthCookies(response);
+      throw error;
+    }
   }
 
   @Post('logout')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Revoke a refresh token' })
-  logout(@Body() dto: RefreshTokenDto) {
-    return this.auth.logout(dto.refreshToken);
+  @ApiOperation({ summary: 'Revoke a refresh token and clear auth cookies' })
+  async logout(
+    @Body() dto: RefreshTokenDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const refreshToken =
+      dto?.refreshToken?.trim() ||
+      getCookie(request.headers.cookie, REFRESH_COOKIE);
+    if (refreshToken) await this.auth.logout(refreshToken);
+    clearAuthCookies(response);
+    return { success: true };
   }
 
   @Get('me')

@@ -1,5 +1,14 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsObject, IsOptional } from 'class-validator';
+
+export class UpdatePageSectionsDto {
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'boolean' },
+  })
+  @IsObject()
+  features!: Record<string, unknown>;
+}
 
 export class UpdateSettingsDto {
   @ApiPropertyOptional({ type: 'object', additionalProperties: true })

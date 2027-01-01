@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { logoutWithBackend } from "@/lib/auth/backend";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import { LoaderIcon } from "@/components/ui/icons";
 import { AdminIcon } from "./AdminIcon";
@@ -20,17 +21,15 @@ export function LogoutButton({
   className,
   compact = false,
 }: LogoutButtonProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [pending, setPending] = useState(false);
 
   async function handleLogout() {
     setPending(true);
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
-      if (!response.ok) throw new Error("Logout failed");
+      await logoutWithBackend();
       toast.success("Signed out");
-      router.replace("/admin/login");
-      router.refresh();
+      navigate("/admin/login", { replace: true });
     } catch {
       toast.error("Unable to sign out. Please try again.");
       setPending(false);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useAdminSession } from "@/lib/auth/session";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
@@ -20,7 +20,7 @@ const roleLabels: Record<string, string> = {
 };
 
 export function AdminProfileView({ user: initialUser }: { user: AuthUser }) {
-  const router = useRouter();
+  const { refreshUser } = useAdminSession();
   const [user, setUser] = useState(initialUser);
   const [displayName, setDisplayName] = useState(initialUser.displayName);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -49,7 +49,7 @@ export function AdminProfileView({ user: initialUser }: { user: AuthUser }) {
       setUser(updated);
       setDisplayName(updated.displayName);
       toast.success("Profile updated.");
-      router.refresh();
+      void refreshUser();
     } catch (error) {
       toast.error(
         getAdminErrorMessage(error, "Could not update your profile."),

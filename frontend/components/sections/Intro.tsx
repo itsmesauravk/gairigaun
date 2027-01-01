@@ -9,7 +9,8 @@ import {
   LeafIcon,
   MapPinIcon,
 } from "@/components/ui/icons";
-import { introFacts, introImage } from "@/lib/content";
+import { introImage } from "@/lib/content";
+import { interpolateCopy } from "@/lib/site-config/copy";
 import type { WebsiteConfig } from "@/lib/site-config/types";
 
 export function Intro({
@@ -19,34 +20,35 @@ export function Intro({
   website: WebsiteConfig;
   showViewMore?: boolean;
 }) {
+  const copy = website.sections.intro;
+  const place = website.locality.split(",")[0]?.trim() || website.locality;
+  const values = {
+    locality: place,
+    shortName: website.shortName,
+    site: website.name,
+  };
+  const facts = [
+    { label: copy.fact1Label, value: copy.fact1Value },
+    { label: copy.fact2Label, value: copy.fact2Value },
+    { label: copy.fact3Label, value: copy.fact3Value },
+    { label: copy.fact4Label, value: copy.fact4Value },
+  ].filter((fact) => fact.label || fact.value);
+
   return (
     <Section tone="surface" id="story">
       <div className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-20">
         <Reveal>
-          <Eyebrow>Welcome to the hills</Eyebrow>
+          <Eyebrow>{copy.eyebrow}</Eyebrow>
           <h2 className="type-section-title mt-4 max-w-xl text-balance">
-            A village pace, minutes from the city
+            {copy.title}
           </h2>
           <div className="type-body-lg mt-6 space-y-4 text-pretty text-on-surface-variant">
-            <p>
-              Tucked into a quiet hillside village in{" "}
-              {website.locality.split(",")[0] || website.locality},{" "}
-              {website.shortName} is only a short drive from Kathmandu&apos;s
-              Ring Road — yet the city feels a world away. Here, mornings begin
-              with birdsong, mist settles over the garden, and the day unfolds
-              at the pace of the villagers around you.
-            </p>
-            <p>
-              Our eco retreat is built with local stone, timber and rammed
-              earth, and run with the seasons. Fruit and vegetables come from
-              our own garden, rainwater is harvested from the roofs, and every
-              villa opens onto green space where children can run and elders can
-              rest.
-            </p>
+            <p>{interpolateCopy(copy.paragraph1, values)}</p>
+            <p>{interpolateCopy(copy.paragraph2, values)}</p>
           </div>
 
           <dl className="mt-10 grid grid-cols-2 gap-x-6 gap-y-7 border-t border-outline-variant/60 pt-8 sm:grid-cols-4">
-            {introFacts.map((fact) => (
+            {facts.map((fact) => (
               <div key={fact.label} className="flex flex-col-reverse">
                 <dt className="type-body-sm mt-2 max-w-[9rem] text-on-surface-variant">
                   {fact.label}

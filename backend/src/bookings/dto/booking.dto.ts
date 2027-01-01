@@ -14,11 +14,13 @@ import {
 } from 'class-validator';
 
 export const BOOKING_TYPES = ['stay', 'package', 'event', 'general'] as const;
+export const BOOKING_INTENTS = ['booking', 'enquiry'] as const;
 export const BOOKING_STATUSES = [
   'pending',
   'confirmed',
   'completed',
   'cancelled',
+  'rejected',
 ] as const;
 export const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const PHONE_PATTERN = /^[0-9+\-\s()]{7,20}$/;
@@ -103,6 +105,18 @@ export class CreateReservationDto {
   @IsOptional()
   @IsIn(BOOKING_TYPES)
   type?: (typeof BOOKING_TYPES)[number];
+
+  @ApiPropertyOptional({
+    enum: BOOKING_INTENTS,
+    default: 'enquiry',
+    description:
+      "'booking' is a booking request: it can be pending and only holds dates once confirmed. 'enquiry' only asks for information and never holds dates. Stay requests default to 'enquiry'; other types are always enquiries.",
+  })
+  @IsOptional()
+  @IsIn(BOOKING_INTENTS, {
+    message: "Intent must be 'booking' or 'enquiry'.",
+  })
+  intent?: (typeof BOOKING_INTENTS)[number];
 }
 
 export class CreateAdminBookingDto {

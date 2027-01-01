@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/AppLink";
 import { toast } from "sonner";
 import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
 import type { AuthUser } from "@/lib/auth/backend";

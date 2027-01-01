@@ -1,5 +1,6 @@
 "use client";
 
+import AppLink from "@/components/ui/AppLink";
 import { Container } from "@/components/ui/Container";
 import { Logo } from "@/components/ui/Logo";
 import { LegalLinks } from "@/components/site/LegalLinks";
@@ -57,9 +58,9 @@ export function Footer() {
             <ul className="mt-4 space-y-2.5">
               {visibleLinks.map((link) => (
                 <li key={link.href}>
-                  <a href={link.href} className={linkClass}>
+                  <AppLink href={link.href} className={linkClass}>
                     {link.label}
-                  </a>
+                  </AppLink>
                 </li>
               ))}
             </ul>
@@ -87,14 +88,14 @@ export function Footer() {
                 </button>
               </li>
               <li>
-                <a href="/packages" className={linkClass}>
+                <AppLink href="/packages" className={linkClass}>
                   Explore packages
-                </a>
+                </AppLink>
               </li>
               <li>
-                <a href="/events" className={linkClass}>
+                <AppLink href="/events" className={linkClass}>
                   Plan an event
-                </a>
+                </AppLink>
               </li>
               <li>
                 <button

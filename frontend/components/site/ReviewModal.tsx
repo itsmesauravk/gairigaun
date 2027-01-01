@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -46,7 +47,7 @@ export function ReviewModal({
 
   async function onSubmit(values: ReviewValues) {
     try {
-      const response = await fetch("/api/reviews", {
+      const response = await publicApiFetch("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),

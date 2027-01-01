@@ -1,16 +1,14 @@
-import type { Metadata } from "next";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
-import { requireAdminPagePermission } from "@/lib/auth/session";
+import { usePageTitle } from "@/components/site/WebsiteConfigProvider";
+import { useRequireAdminPermission } from "@/lib/auth/session";
 
-export const metadata: Metadata = {
-  title: "Settings",
-};
+const permissions = ["settings.view"] as const;
 
-export const instant = false;
-
-export default async function AdminSettingsPage() {
-  const user = await requireAdminPagePermission(["settings.view"]);
+export default function AdminSettingsPage() {
+  usePageTitle("Settings");
+  const user = useRequireAdminPermission(permissions);
+  if (!user) return null;
   return (
     <div className="space-y-6">
       <AdminPageHeader

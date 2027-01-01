@@ -5,6 +5,8 @@ const REQUIRED_ENV = [
   'REFRESH_SECRET',
 ] as const;
 const SECRET_ENV = ['JWT_SECRET', 'REFRESH_SECRET'] as const;
+const MAIL_PROVIDERS = ['mailgun'] as const;
+const MAILGUN_ENV = ['MAILGUN_API_KEY', 'MAILGUN_DOMAIN'] as const;
 const STORAGE_ENV = [
   'STORAGE_ENDPOINT',
   'STORAGE_REGION',
@@ -30,6 +32,30 @@ export function validateEnv(config: Record<string, unknown>) {
     const value = config[key] as string;
     if (value.length < 32) {
       throw new Error(`${key} must be at least 32 characters long`);
+    }
+  }
+
+  const rawMailProvider = config.MAIL_PROVIDER;
+  const mailProvider = (
+    typeof rawMailProvider === 'string' && rawMailProvider.trim()
+      ? rawMailProvider
+      : 'mailgun'
+  )
+    .trim()
+    .toLowerCase();
+  if (
+    !MAIL_PROVIDERS.includes(mailProvider as (typeof MAIL_PROVIDERS)[number])
+  ) {
+    throw new Error(
+      `Unsupported MAIL_PROVIDER "${mailProvider}". Supported providers: ${MAIL_PROVIDERS.join(', ')}`,
+    );
+  }
+  if (mailProvider === 'mailgun') {
+    const missingMail = MAILGUN_ENV.filter((key) => !isPresent(config[key]));
+    if (missingMail.length > 0) {
+      throw new Error(
+        `Mailgun configuration is incomplete: missing ${missingMail.join(', ')}`,
+      );
     }
   }
 

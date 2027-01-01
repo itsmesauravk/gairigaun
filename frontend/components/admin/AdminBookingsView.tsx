@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/AppLink";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
@@ -55,6 +55,7 @@ const tabs: { id: TabId; label: string }[] = [
   { id: "confirmed", label: "Confirmed" },
   { id: "completed", label: "Completed" },
   { id: "cancelled", label: "Cancelled" },
+  { id: "rejected", label: "Rejected" },
 ];
 
 const enquiryStatusTone = {
@@ -286,6 +287,7 @@ export function AdminBookingsView({
       confirmed: 0,
       completed: 0,
       cancelled: 0,
+      rejected: 0,
     };
     for (const booking of bookings) result[booking.status] += 1;
     return result;
@@ -378,6 +380,7 @@ export function AdminBookingsView({
         confirmed: "confirmed",
         completed: "marked as completed",
         cancelled: "cancelled",
+        rejected: "rejected",
       };
       toast.success(`Booking ${labels[status]}.`);
     } catch (error) {
@@ -563,6 +566,11 @@ export function AdminBookingsView({
             {booking.type} · {booking.guests} guest
             {booking.guests === 1 ? "" : "s"}
           </p>
+          {booking.intent === "enquiry" ? (
+            <p className="type-label-sm mt-1 uppercase text-secondary">
+              Enquiry · no dates held
+            </p>
+          ) : null}
           {booking.adminNotes ? (
             <p className="type-label-sm mt-1 uppercase text-secondary">
               Admin note added
@@ -956,6 +964,7 @@ export function AdminBookingsView({
                   ) : null}
                   {canCancelBookings &&
                   selected.status !== "cancelled" &&
+                  selected.status !== "rejected" &&
                   selected.status !== "completed" ? (
                     <Button
                       variant="outline"
@@ -986,7 +995,12 @@ export function AdminBookingsView({
                       </p>
                     </div>
                   </div>
-                  <AdminStatusBadge status={selected.status} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selected.intent === "enquiry" ? (
+                      <Badge tone="secondary">Enquiry · dates not held</Badge>
+                    ) : null}
+                    <AdminStatusBadge status={selected.status} />
+                  </div>
                 </div>
 
                 <dl className="grid gap-4 rounded-xs border border-outline-variant/60 bg-surface-low p-4 sm:grid-cols-2">

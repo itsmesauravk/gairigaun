@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/AppImage";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
-import { redirectToAdminLogout } from "@/lib/admin/api";
+import { adminUpload, redirectToAdminLogout } from "@/lib/admin/api";
 import { cn } from "@/lib/cn";
 import { AdminIcon } from "./AdminIcon";
 
@@ -64,10 +64,7 @@ export function AdminImageUpload({
       formData.append("file", file);
       formData.append("folder", folder);
 
-      const response = await fetch("/api/admin/uploads", {
-        method: "POST",
-        body: formData,
-      });
+      const response = await adminUpload("/api/storage/images", formData);
 
       const payload = (await response.json().catch(() => null)) as {
         url?: unknown;

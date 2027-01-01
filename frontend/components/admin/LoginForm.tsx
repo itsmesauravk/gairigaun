@@ -9,8 +9,8 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "@/components/ui/AppLink";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { InputField } from "@/components/ui/InputField";
@@ -21,7 +21,13 @@ import {
   ShieldCheckIcon,
 } from "@/components/ui/icons";
 import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
-import { safeAdminRedirect } from "@/lib/auth/constants";
+import { isAdminUser, safeAdminRedirect } from "@/lib/auth/constants";
+import {
+  isLoginChallenge,
+  loginWithBackend,
+  logoutWithBackend,
+  verifyOtpWithBackend,
+} from "@/lib/auth/backend";
 
 const errorMessages: Record<string, string> = {
   expired: "Your admin session has expired. Please sign in again.",
@@ -39,8 +45,8 @@ function emptyOtp(): string[] {
 
 export function LoginForm() {
   const website = useWebsiteConfig();
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const next = safeAdminRedirect(searchParams.get("next"));
   const errorCode = searchParams.get("error");
   const initialError = errorCode
@@ -190,40 +196,36 @@ export function LoginForm() {
     toast.success(
       displayName ? `Welcome back, ${displayName}` : "Welcome back",
     );
-    router.replace(next);
-    router.refresh();
+    navigate(next, { replace: true });
   }
 
   async function submitCredentials() {
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password }),
-    });
-    const data = (await response.json().catch(() => null)) as {
-      message?: string;
-      requiresOtp?: boolean;
-      challengeToken?: string;
-      user?: { displayName?: string };
-    } | null;
-
-    if (!response.ok) {
+    const result = await loginWithBackend(email.trim(), password);
+    if (!result.ok) {
       const message =
-        data?.message ?? "Unable to sign in. Please try again.";
+        result.message || "Unable to sign in. Please try again.";
       setError(message);
       toast.error(message);
       return;
     }
 
-    if (data?.requiresOtp && data.challengeToken) {
-      setChallengeToken(data.challengeToken);
+    if (isLoginChallenge(result.data)) {
+      setChallengeToken(result.data.challengeToken);
       setOtpDigits(emptyOtp());
       setError(null);
       setStep("otp");
       return;
     }
 
-    completeSignIn(data?.user?.displayName);
+    if (!isAdminUser(result.data.user)) {
+      await logoutWithBackend();
+      const message = "This account does not have admin access.";
+      setError(message);
+      toast.error(message);
+      return;
+    }
+
+    completeSignIn(result.data.user?.displayName);
   }
 
   async function submitOtp() {
@@ -232,25 +234,24 @@ export function LoginForm() {
       return;
     }
 
-    const response = await fetch("/api/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ challengeToken, code: otp }),
-    });
-    const data = (await response.json().catch(() => null)) as {
-      message?: string;
-      user?: { displayName?: string };
-    } | null;
-
-    if (!response.ok) {
+    const result = await verifyOtpWithBackend(challengeToken, otp);
+    if (!result.ok) {
       const message =
-        data?.message ?? "Unable to verify the code. Please try again.";
+        result.message || "Unable to verify the code. Please try again.";
       setError(message);
       toast.error(message);
       return;
     }
 
-    completeSignIn(data?.user?.displayName);
+    if (!isAdminUser(result.data.user)) {
+      await logoutWithBackend();
+      const message = "This account does not have admin access.";
+      setError(message);
+      toast.error(message);
+      return;
+    }
+
+    completeSignIn(result.data.user?.displayName);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -337,9 +338,9 @@ export function LoginForm() {
               <span className="text-on-surface">{email.trim()}</span>.
             </p>
             <p className="type-body-sm mt-2 text-on-surface-variant">
-              Email delivery is not connected yet — use{" "}
-              <span className="font-mono text-on-surface">123456</span> for
-              now.
+              We&apos;ve emailed a fresh 6-digit verification code to{" "}
+              <span className="text-on-surface">{email.trim()}</span>. Check
+              your inbox and spam folder — the code expires shortly.
             </p>
           </div>
 

@@ -1,8 +1,6 @@
-import { NextResponse } from "next/server";
+import { API_BASE_URL, apiFetch } from "./client";
 
-export const BACKEND_API_URL = (
-  process.env.BACKEND_API_URL ?? "http://localhost:3000"
-).replace(/\/+$/, "");
+export { API_BASE_URL };
 
 type ErrorPayload = {
   message?: string | string[];
@@ -25,20 +23,23 @@ function messageFromPayload(payload: ErrorPayload | null): string | null {
 }
 
 /**
- * Forwards a public site request to the backend API and normalizes errors to
- * the `{ error }` shape the client components expect.
+ * Calls a public backend endpoint and normalizes backend errors to the
+ * `{ error }` shape the client components expect.
  */
-export async function proxyPublicJson(
+export async function publicApiFetch(
   path: string,
   init: RequestInit = {},
-): Promise<NextResponse> {
-  const url = `${BACKEND_API_URL}${path.startsWith("/") ? path : `/${path}`}`;
+): Promise<Response> {
   try {
-    const response = await fetch(url, {
-      ...init,
+    const headers = new Headers(init.headers);
+    if (!headers.has("Accept")) headers.set("Accept", "application/json");
+    const response = await apiFetch(path, {
       cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
+      ...init,
+      headers,
     });
+
+    if (response.ok) return response;
 
     let payload: unknown = null;
     const text = await response.text();
@@ -50,26 +51,28 @@ export async function proxyPublicJson(
       }
     }
 
-    if (response.ok) {
-      return NextResponse.json(payload ?? { ok: true }, {
-        status: response.status,
-      });
-    }
-
     const errorPayload = payload as ErrorPayload | null;
     const message = messageFromPayload(errorPayload);
-    return NextResponse.json(
-      {
+    return new Response(
+      JSON.stringify({
         error: message ?? "Something went wrong. Please try again.",
         ...(errorPayload?.issues ? { issues: errorPayload.issues } : {}),
+      }),
+      {
+        status: response.status,
+        headers: { "Content-Type": "application/json" },
       },
-      { status: response.status },
     );
   } catch (error) {
-    console.error(`Public API proxy failed for ${path}:`, error);
-    return NextResponse.json(
-      { error: "Service is temporarily unavailable. Please try again shortly." },
-      { status: 503 },
+    console.error(`Public API request failed for ${path}:`, error);
+    return new Response(
+      JSON.stringify({
+        error: "Service is temporarily unavailable. Please try again shortly.",
+      }),
+      {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      },
     );
   }
 }

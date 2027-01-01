@@ -1,19 +1,14 @@
-import { cache } from "react";
-import { unstable_cache } from "next/cache";
 import { defaultWebsiteConfig } from "@/config/website";
+import { apiFetch } from "@/lib/api/client";
 import { normalizeWebsiteConfig } from "./normalize";
 import { validateSiteResponse } from "./validation";
+import type { WebsiteConfig } from "./types";
 
-export const WEBSITE_CONFIG_TAG = "website-config";
-export const WEBSITE_CONFIG_REVALIDATE_SECONDS = 300;
-
-const BACKEND_API_URL = (
-  process.env.BACKEND_API_URL ?? "http://localhost:3000"
-).replace(/\/+$/, "");
-
-async function loadWebsiteConfig() {
+/** Loads and normalizes the public `/api/site` profile, falling back to defaults. */
+export async function loadWebsiteConfig(): Promise<WebsiteConfig> {
   try {
-    const response = await fetch(`${BACKEND_API_URL}/api/site`, {
+    const response = await apiFetch("/api/site", {
+      cache: "no-store",
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(5000),
     });
@@ -34,11 +29,3 @@ async function loadWebsiteConfig() {
     return normalizeWebsiteConfig(null, defaultWebsiteConfig);
   }
 }
-
-const getCachedWebsiteConfig = unstable_cache(loadWebsiteConfig, ["website-config"], {
-  revalidate: WEBSITE_CONFIG_REVALIDATE_SECONDS,
-  tags: [WEBSITE_CONFIG_TAG],
-});
-
-/** Returns the normalized website config, deduped per server request. */
-export const getWebsiteConfig = cache(getCachedWebsiteConfig);

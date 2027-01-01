@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/AppLink";
 import * as Popover from "@radix-ui/react-popover";
 import { cn } from "@/lib/cn";
 import { AdminIcon } from "./AdminIcon";

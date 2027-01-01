@@ -1,16 +1,11 @@
-import type { Metadata } from "next";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { AdminProfileView } from "@/components/admin/AdminProfileView";
-import { requireAdminUser } from "@/lib/auth/session";
+import { usePageTitle } from "@/components/site/WebsiteConfigProvider";
+import { useAdminSession } from "@/lib/auth/session";
 
-export const metadata: Metadata = {
-  title: "Profile",
-};
-
-export const instant = false;
-
-export default async function AdminProfilePage() {
-  const user = await requireAdminUser();
+export default function AdminProfilePage() {
+  usePageTitle("Profile");
+  const { user } = useAdminSession();
 
   return (
     <div className="space-y-6">

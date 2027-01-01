@@ -1,19 +1,32 @@
-import type { Metadata } from "next";
-import Link from "next/link";
-import { Suspense } from "react";
+import { useEffect } from "react";
+import Link from "@/components/ui/AppLink";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AdminBrand } from "@/components/admin/AdminBrand";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { LoginForm, LoginFormSkeleton } from "@/components/admin/LoginForm";
+import { LoginForm } from "@/components/admin/LoginForm";
+import { usePageTitle } from "@/components/site/WebsiteConfigProvider";
 import { activeClient } from "@/config/client";
-
-export const metadata: Metadata = {
-  title: "Admin sign in",
-};
+import { loadAdminSession } from "@/lib/auth/backend";
+import { safeAdminRedirect } from "@/lib/auth/constants";
 
 const highlightIcons = ["shield", "leaf"] as const;
 
 export default function AdminLoginPage() {
   const { login } = activeClient.admin;
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const next = safeAdminRedirect(searchParams.get("next"));
+  usePageTitle("Admin sign in");
+
+  useEffect(() => {
+    let active = true;
+    void loadAdminSession().then((user) => {
+      if (active && user) navigate(next, { replace: true });
+    });
+    return () => {
+      active = false;
+    };
+  }, [navigate, next]);
 
   return (
     <main className="grid min-h-screen bg-background text-on-surface lg:grid-cols-[1.05fr_1fr]">
@@ -76,13 +89,11 @@ export default function AdminLoginPage() {
             Sign in with an admin account to open the protected workspace.
           </p>
 
-          <Suspense fallback={<LoginFormSkeleton />}>
-            <LoginForm />
-          </Suspense>
+          <LoginForm />
 
           <div className="mt-8 border-t border-outline-variant/60 pt-6">
             <p className="type-body-sm text-on-surface-variant">
-              First-time setup? Run{" "}
+              Unable to login? Contact with our{" "}
               <code className="font-mono text-xs text-on-surface">
                 pnpm seed
               </code>{" "}

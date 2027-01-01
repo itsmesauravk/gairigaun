@@ -2,10 +2,12 @@ import { defaultWebsiteConfig } from "@/config/website";
 import {
   websiteEventsCopyKeys,
   websiteFeatureKeys,
+  websiteIntroCopyKeys,
   type SiteProfileInput,
   type WebsiteConfig,
   type WebsiteEventsCopy,
   type WebsiteFeatures,
+  type WebsiteIntroCopy,
 } from "./types";
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -69,6 +71,26 @@ function normalizeFeatures(
       typeof source[key] === "boolean" ? source[key] : defaults[key],
     ]),
   ) as WebsiteFeatures;
+}
+
+function normalizeIntroCopy(
+  input: SiteProfileInput["sections"] | undefined,
+  defaults: WebsiteIntroCopy,
+): WebsiteIntroCopy {
+  const section =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? input.intro
+      : undefined;
+  const source =
+    section && typeof section === "object" && !Array.isArray(section)
+      ? (section as Record<string, unknown>)
+      : {};
+  return Object.fromEntries(
+    websiteIntroCopyKeys.map((key) => [
+      key,
+      text(source[key], defaults[key]),
+    ]),
+  ) as WebsiteIntroCopy;
 }
 
 function normalizeEventsCopy(
@@ -187,6 +209,7 @@ export function normalizeWebsiteConfig(
     },
     features: normalizeFeatures(safeProfile.features, defaults.features),
     sections: {
+      intro: normalizeIntroCopy(safeProfile.sections, defaults.sections.intro),
       events: normalizeEventsCopy(safeProfile.sections, defaults.sections.events),
     },
     metadata: {

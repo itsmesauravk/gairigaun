@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useEffect, useMemo, useState } from "react";
 import {
   addDays,
@@ -29,9 +30,12 @@ import {
   EventEnquiryForm,
   type EventEnquiryPrefill,
 } from "@/components/site/EventEnquiryForm";
-import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
+import {
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
 import { cn } from "@/lib/cn";
-import { events as fallbackEvents, type EventItem } from "@/lib/content";
+import type { EventItem } from "@/lib/content";
 import { formatIsoDate } from "@/lib/format";
 import { interpolateCopy } from "@/lib/site-config/copy";
 import { whatsappUrl } from "@/lib/site-config/url";
@@ -41,27 +45,28 @@ const MAX_UPCOMING_EVENTS = 3;
 
 type EventRange = "7d" | "1m" | "3m";
 
-const fallbackInitialDate = fallbackEvents[0]?.date;
-
 export function Events({
   showViewMore = true,
 }: {
   showViewMore?: boolean;
 }) {
   const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  const enabled = configReady && website.features.events;
   const copy = website.sections.events;
   const [todayIso, setTodayIso] = useState<string | null>(null);
-  const [events, setEvents] = useState<EventItem[]>(fallbackEvents);
+  const [events, setEvents] = useState<EventItem[]>([]);
   const [month, setMonth] = useState(() =>
-    startOfMonth(parseISO(fallbackInitialDate ?? "2027-01-01")),
+    startOfMonth(parseISO("2027-01-01")),
   );
   const [range, setRange] = useState<EventRange>("3m");
   const [selectedDate, setSelectedDate] = useState("");
   const [prefill, setPrefill] = useState<EventEnquiryPrefill | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-    fetch("/api/events", { cache: "no-store" })
+    publicApiFetch("/api/events", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { events?: EventItem[] } | EventItem[] | null) => {
         if (cancelled) return;
@@ -73,6 +78,7 @@ export function Events({
             ? data.events
             : null;
         if (!nextEvents) {
+          setEvents([]);
           setMonth(startOfMonth(parseISO(currentIso)));
           return;
         }
@@ -88,16 +94,19 @@ export function Events({
         );
       })
       .catch(() => {
-        // Keep the built-in events if the API is unavailable.
+        // Leave events empty if the API is unavailable.
         if (!cancelled) {
-          setTodayIso(format(new Date(), "yyyy-MM-dd"));
+          const currentIso = format(new Date(), "yyyy-MM-dd");
+          setTodayIso(currentIso);
+          setEvents([]);
+          setMonth(startOfMonth(parseISO(currentIso)));
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   const upcomingEvents = useMemo(
     () =>
@@ -191,6 +200,8 @@ export function Events({
       nonce: (previous?.nonce ?? 0) + 1,
     }));
   }
+
+  if (!enabled) return null;
 
   return (
     <Section tone="surface" id="events">

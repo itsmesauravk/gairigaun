@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { websiteEventsCopyKeys, type SiteProfileInput } from "./types";
+import {
+  websiteEventsCopyKeys,
+  websiteIntroCopyKeys,
+  type SiteProfileInput,
+} from "./types";
 
 const optionalText = z
   .string()
@@ -80,8 +84,20 @@ const eventsCopySchema = z
   .optional()
   .catch(undefined);
 
+const introCopySchema = z
+  .object(
+    Object.fromEntries(
+      websiteIntroCopyKeys.map((key) => [key, optionalText]),
+    ) as Record<(typeof websiteIntroCopyKeys)[number], typeof optionalText>,
+  )
+  .passthrough()
+  .nullable()
+  .optional()
+  .catch(undefined);
+
 const sectionsSchema = z
   .object({
+    intro: introCopySchema,
     events: eventsCopySchema,
   })
   .passthrough()

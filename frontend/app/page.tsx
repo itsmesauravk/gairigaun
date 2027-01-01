@@ -9,24 +9,34 @@ import { Packages } from "@/components/sections/Packages";
 import { Reviews } from "@/components/sections/Reviews";
 import { Villas } from "@/components/sections/Villas";
 import { Visit } from "@/components/sections/Visit";
-import { getWebsiteConfig } from "@/lib/site-config/get-website-config";
+import {
+  usePageTitle,
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
 
-export default async function Home() {
-  const website = await getWebsiteConfig();
+export default function HomePage() {
+  const website = useWebsiteConfig();
+  const configReady = useWebsiteConfigReady();
+  usePageTitle();
 
   return (
     <PublicSiteLayout>
       <main className="flex-1">
         <Hero />
-        {website.features.intro && <Intro website={website} />}
-        {website.features.villas && <Villas />}
-        {website.features.packages && <Packages />}
-        {website.features.events && <Events />}
-        {website.features.gallery && <Gallery maxItems={8} />}
-        {website.features.journal && <Journal />}
-        {website.features.reviews && <Reviews />}
-        {website.features.visit && <Visit website={website} />}
-        {website.features.newsletter && <Newsletter />}
+        {configReady ? (
+          <>
+            {website.features.intro && <Intro website={website} />}
+            {website.features.villas && <Villas />}
+            {website.features.packages && <Packages />}
+            {website.features.events && <Events />}
+            {website.features.gallery && <Gallery maxItems={8} />}
+            {website.features.journal && <Journal />}
+            {website.features.reviews && <Reviews />}
+            {website.features.visit && <Visit website={website} />}
+            {website.features.newsletter && <Newsletter />}
+          </>
+        ) : null}
       </main>
     </PublicSiteLayout>
   );

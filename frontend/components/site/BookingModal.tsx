@@ -1,5 +1,6 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -181,7 +182,7 @@ export function BookingModal({
     setAvailability(null);
     clearErrors("root");
     try {
-      const response = await fetch("/api/availability", {
+      const response = await publicApiFetch("/api/availability", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -253,10 +254,12 @@ export function BookingModal({
         ? `${selectedPackage?.name ?? "package"} package`
         : `${villaName ?? "Villa"} stay`,
       type: packageMode ? ("package" as const) : ("stay" as const),
+      // Enquiries do not hold dates. Only a booking request reserves the stay.
+      intent: isBookingFlow ? ("booking" as const) : ("enquiry" as const),
     };
 
     try {
-      const response = await fetch("/api/reservations", {
+      const response = await publicApiFetch("/api/reservations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -287,14 +290,14 @@ export function BookingModal({
         values: payload,
         payment,
       });
-      toast.success(isBookingFlow ? "Stay reserved" : "Enquiry sent", {
+      toast.success(isBookingFlow ? "Booking request sent" : "Enquiry sent", {
         description: result.reference
           ? isBookingFlow
-            ? `Your booking reference is ${result.reference}. Pay the 30% advance to confirm your stay.`
-            : `Your reference is ${result.reference}. Our host will reply within a day.`
+            ? `Your booking reference is ${result.reference}. Pay the 30% advance to confirm your stay. Dates are held only after confirmation.`
+            : `Your reference is ${result.reference}. No dates are held. Our host will reply within a day.`
           : isBookingFlow
-            ? "Your dates are held. Pay the 30% advance to confirm your stay."
-            : "Our host will reply within one working day.",
+            ? "Pay the 30% advance to confirm your stay. Dates are held only after confirmation."
+            : "No dates are held. Our host will reply within one working day.",
       });
     } catch (error) {
       const message =
@@ -341,7 +344,7 @@ export function BookingModal({
       (packageMode ? "Book a package" : "Plan your stay"));
   const description = success
     ? isBookingFlow
-      ? "Your dates are held as a pending booking. Pay the 30% advance to confirm your stay."
+      ? "Your booking request is pending. Pay the 30% advance to confirm your stay. Dates are only held after confirmation."
       : "Our host will reply within one working day."
     : (initial?.availabilitySummary
         ? "Great news — your dates look good. Complete your details to hold them."
@@ -366,7 +369,7 @@ export function BookingModal({
             <Button variant="outline" size="md" onClick={onClose}>
               Close
             </Button>
-            {!packageMode ? (
+            {isBookingFlow ? (
               <Button
                 variant="primary"
                 size="md"
@@ -376,11 +379,11 @@ export function BookingModal({
               >
                 Pay 30% Advance
               </Button>
-            ) : (
+            ) : packageMode ? (
               <Button variant="primary" size="md" onClick={onClose}>
                 Done
               </Button>
-            )}
+            ) : null}
           </>
         ) : (
           <>
@@ -435,26 +438,15 @@ export function BookingModal({
                 </Button>
               )
             ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="md"
-                  disabled={isSubmitting}
-                  onClick={handleSubmit(submitEnquiry, onInvalid)}
-                >
-                  {isSubmitting ? "Sending…" : "Send Enquiry"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="md"
-                  disabled={isSubmitting}
-                  onClick={handleSubmit(proceedToPayment, onInvalid)}
-                >
-                  Pay 30% Advance
-                </Button>
-              </>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                disabled={isSubmitting}
+                onClick={handleSubmit(submitEnquiry, onInvalid)}
+              >
+                {isSubmitting ? "Sending…" : "Send Enquiry"}
+              </Button>
             )}
           </>
         )
@@ -472,11 +464,13 @@ export function BookingModal({
             <p className="type-body-md max-w-sm text-on-surface-variant">
               {isBookingFlow ? (
                 <>
-                  Thank you, {success.values.name}. We have held the{" "}
+                  Thank you, {success.values.name}. We have received your booking
+                  request for the{" "}
                   {findVilla(success.values.villa, villas)?.name ??
                     success.values.villa}{" "}
-                  for your dates and will write to you shortly. Pay the 30%
-                  advance to confirm your stay.
+                  for your dates. Pay the 30% advance to confirm your stay.
+                  Until we confirm it, other guests can also request these
+                  dates.
                 </>
               ) : (
                 <>
@@ -485,7 +479,7 @@ export function BookingModal({
                     ? ` for the ${success.values.package} package`
                     : ""}{" "}
                   and will write to you shortly with availability and a warm
-                  welcome.
+                  welcome. Your enquiry does not reserve any dates.
                 </>
               )}
             </p>

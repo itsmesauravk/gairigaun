@@ -6,6 +6,7 @@ export type AdminStatus =
   | "confirmed"
   | "completed"
   | "cancelled"
+  | "rejected"
   | "published"
   | "draft"
   | "active"
@@ -34,6 +35,11 @@ const statusConfig: Record<
   },
   cancelled: {
     label: "Cancelled",
+    tone: "danger",
+    dot: "bg-error",
+  },
+  rejected: {
+    label: "Rejected",
     tone: "danger",
     dot: "bg-error",
   },

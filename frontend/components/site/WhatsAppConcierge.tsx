@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
+import AppLink from "@/components/ui/AppLink";
 import {
   ArrowRightIcon,
   CalendarDaysIcon,
@@ -126,7 +127,7 @@ export function WhatsAppConcierge() {
                 <ArrowRightIcon className="h-4 w-4 shrink-0 text-outline transition-transform duration-150 group-hover/action:translate-x-0.5 group-hover/action:text-primary" />
               </button>
 
-              <a
+              <AppLink
                 href="/packages"
                 onClick={() => setOpen(false)}
                 className="group/action flex w-full items-center gap-3 rounded-xs border border-outline-variant/50 px-3 py-2.5 text-left transition-colors duration-150 hover:border-primary/40 hover:bg-surface-low"
@@ -143,9 +144,9 @@ export function WhatsAppConcierge() {
                   </span>
                 </span>
                 <ArrowRightIcon className="h-4 w-4 shrink-0 text-outline transition-transform duration-150 group-hover/action:translate-x-0.5 group-hover/action:text-primary" />
-              </a>
+              </AppLink>
 
-              <a
+              <AppLink
                 href="/events"
                 onClick={() => setOpen(false)}
                 className="group/action flex w-full items-center gap-3 rounded-xs border border-outline-variant/50 px-3 py-2.5 text-left transition-colors duration-150 hover:border-primary/40 hover:bg-surface-low"
@@ -162,7 +163,7 @@ export function WhatsAppConcierge() {
                   </span>
                 </span>
                 <ArrowRightIcon className="h-4 w-4 shrink-0 text-outline transition-transform duration-150 group-hover/action:translate-x-0.5 group-hover/action:text-primary" />
-              </a>
+              </AppLink>
 
               <button
                 type="button"

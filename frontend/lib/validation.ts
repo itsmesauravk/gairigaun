@@ -34,6 +34,7 @@ export const reservationSchema = z
     villa: z.string().trim().max(100).optional(),
     package: z.string().trim().max(100).optional(),
     type: z.enum(["stay", "package", "event", "general"]).optional(),
+    intent: z.enum(["booking", "enquiry"]).optional(),
   })
   .refine((data) => data.departure > data.arrival, {
     message: "Departure must be after arrival.",

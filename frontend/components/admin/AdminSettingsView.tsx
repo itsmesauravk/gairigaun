@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
+import {
+  useRefreshWebsiteConfig,
+  useWebsiteConfig,
+} from "@/components/site/WebsiteConfigProvider";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { InputField } from "@/components/ui/InputField";
@@ -14,15 +17,62 @@ import { adminFetch, getAdminErrorMessage } from "@/lib/admin/api";
 import type { SettingsResponse } from "@/lib/admin/types";
 import {
   websiteEventsCopyKeys,
+  websiteIntroCopyKeys,
   type WebsiteEventsCopy,
   type WebsiteEventsCopyKey,
+  type WebsiteIntroCopy,
+  type WebsiteIntroCopyKey,
 } from "@/lib/site-config/types";
 import { AdminImageUpload } from "./AdminImageUpload";
 import { AdminSectionCard } from "./AdminSectionCard";
 import { AdminTabs } from "./AdminTabs";
 import { AdminToggle } from "./AdminToggle";
 
-type TabId = "general" | "branding" | "events" | "notifications";
+type TabId = "general" | "branding" | "intro" | "events" | "notifications";
+
+type IntroCopyField = {
+  key: WebsiteIntroCopyKey;
+  label: string;
+  hint?: string;
+  multiline?: boolean;
+};
+
+const introCopyGroups: {
+  title: string;
+  description: string;
+  fields: IntroCopyField[];
+}[] = [
+  {
+    title: "Heading and story",
+    description:
+      "The \"Welcome to the hills\" section shown on the home page and the about page.",
+    fields: [
+      { key: "eyebrow", label: "Eyebrow" },
+      { key: "title", label: "Section title" },
+      {
+        key: "paragraph1",
+        label: "First paragraph",
+        hint: "Use {locality}, {shortName} and {site} as placeholders.",
+        multiline: true,
+      },
+      { key: "paragraph2", label: "Second paragraph", multiline: true },
+    ],
+  },
+  {
+    title: "Facts",
+    description: "The four short facts shown under the story.",
+    fields: [
+      { key: "fact1Label", label: "Fact 1 label" },
+      { key: "fact1Value", label: "Fact 1 value" },
+      { key: "fact2Label", label: "Fact 2 label" },
+      { key: "fact2Value", label: "Fact 2 value" },
+      { key: "fact3Label", label: "Fact 3 label" },
+      { key: "fact3Value", label: "Fact 3 value" },
+      { key: "fact4Label", label: "Fact 4 label" },
+      { key: "fact4Value", label: "Fact 4 value" },
+    ],
+  },
+];
 
 type EventsCopyField = {
   key: WebsiteEventsCopyKey;
@@ -228,6 +278,26 @@ type ClientProfile = {
   address: string;
 };
 
+type ThemeColours = {
+  primary: string;
+  secondary: string;
+  background: string;
+};
+
+const HEX_COLOUR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+function themeFromRaw(
+  raw: Record<string, unknown>,
+  fallback: ThemeColours,
+): ThemeColours {
+  const theme = asRecord(raw.theme);
+  return {
+    primary: asString(theme.primary, fallback.primary),
+    secondary: asString(theme.secondary, fallback.secondary),
+    background: asString(theme.background, fallback.background),
+  };
+}
+
 function asString(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value : fallback;
 }
@@ -252,6 +322,20 @@ function profileFromRaw(
   };
 }
 
+function introCopyFromRaw(
+  raw: Record<string, unknown>,
+  fallback: WebsiteIntroCopy,
+): WebsiteIntroCopy {
+  const sections = asRecord(raw.sections);
+  const intro = asRecord(sections.intro);
+  return Object.fromEntries(
+    websiteIntroCopyKeys.map((key) => [
+      key,
+      asString(intro[key], fallback[key]),
+    ]),
+  ) as WebsiteIntroCopy;
+}
+
 function eventsCopyFromRaw(
   raw: Record<string, unknown>,
   fallback: WebsiteEventsCopy,
@@ -273,6 +357,7 @@ const defaultNotifications = Object.fromEntries(
 export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
   const canManage = hasPermission(currentUser, "settings.manage");
   const website = useWebsiteConfig();
+  const refreshWebsiteConfig = useRefreshWebsiteConfig();
   const fallbackProfile = useMemo<ClientProfile>(
     () => ({
       displayName: website.name,
@@ -289,7 +374,16 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [profileRaw, setProfileRaw] = useState<Record<string, unknown>>({});
   const [profile, setProfile] = useState<ClientProfile>(() => fallbackProfile);
+  const [theme, setTheme] = useState<ThemeColours>(() => ({
+    primary: website.theme.primary,
+    secondary: website.theme.secondary,
+    background: website.theme.background,
+  }));
   const fallbackEventsCopy = website.sections.events;
+  const fallbackIntroCopy = website.sections.intro;
+  const [introCopy, setIntroCopy] = useState<WebsiteIntroCopy>(
+    () => website.sections.intro,
+  );
   const [logo, setLogo] = useState<string>(website.assets.logo);
   const [logoMark, setLogoMark] = useState<string>(website.assets.logoMark);
   const [eventsCopy, setEventsCopy] = useState<WebsiteEventsCopy>(
@@ -300,6 +394,8 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
   >(defaultNotifications);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingBranding, setSavingBranding] = useState(false);
+  const [savingTheme, setSavingTheme] = useState(false);
+  const [savingIntroCopy, setSavingIntroCopy] = useState(false);
   const [savingEventsCopy, setSavingEventsCopy] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
 
@@ -310,8 +406,10 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
       const assets = asRecord(raw.assets);
       setProfileRaw(raw);
       setProfile(profileFromRaw(raw, fallbackProfile));
+      setTheme(themeFromRaw(raw, website.theme));
       setLogo(asString(assets.logo, website.assets.logo));
       setLogoMark(asString(assets.logoMark, website.assets.logoMark));
+      setIntroCopy(introCopyFromRaw(raw, fallbackIntroCopy));
       setEventsCopy(eventsCopyFromRaw(raw, fallbackEventsCopy));
       const savedNotifications = asRecord(data.notifications);
       setNotifications({
@@ -350,8 +448,10 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
         const assets = asRecord(raw.assets);
         setProfileRaw(raw);
         setProfile(profileFromRaw(raw, fallbackProfile));
+        setTheme(themeFromRaw(raw, website.theme));
         setLogo(asString(assets.logo, website.assets.logo));
         setLogoMark(asString(assets.logoMark, website.assets.logoMark));
+        setIntroCopy(introCopyFromRaw(raw, fallbackIntroCopy));
         setEventsCopy(eventsCopyFromRaw(raw, fallbackEventsCopy));
         const savedNotifications = asRecord(data.notifications);
         setNotifications({
@@ -387,19 +487,12 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
     };
   }, [
     fallbackEventsCopy,
+    fallbackIntroCopy,
     fallbackProfile,
     website.assets.logo,
     website.assets.logoMark,
+    website.theme,
   ]);
-
-  const theme = useMemo(() => {
-    const rawTheme = asRecord(profileRaw.theme);
-    return {
-      primary: asString(rawTheme.primary, website.theme.primary),
-      secondary: asString(rawTheme.secondary, website.theme.secondary),
-      background: asString(rawTheme.background, website.theme.background),
-    };
-  }, [profileRaw.theme, website.theme]);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -426,6 +519,7 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
       const raw = asRecord(updated.clientProfile);
       setProfileRaw(raw);
       setProfile(profileFromRaw(raw, profile));
+      void refreshWebsiteConfig();
       toast.success("Client profile saved.");
     } catch (error) {
       toast.error(
@@ -455,6 +549,7 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
       });
       const raw = asRecord(updated.clientProfile);
       setProfileRaw(raw);
+      void refreshWebsiteConfig();
       toast.success("Branding assets saved.");
     } catch (error) {
       toast.error(
@@ -462,6 +557,82 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
       );
     } finally {
       setSavingBranding(false);
+    }
+  }
+
+  async function saveTheme() {
+    const nextTheme: ThemeColours = {
+      primary: theme.primary.trim(),
+      secondary: theme.secondary.trim(),
+      background: theme.background.trim(),
+    };
+    if (
+      !HEX_COLOUR_PATTERN.test(nextTheme.primary) ||
+      !HEX_COLOUR_PATTERN.test(nextTheme.secondary) ||
+      !HEX_COLOUR_PATTERN.test(nextTheme.background)
+    ) {
+      toast.error("Enter colours as 3 or 6 digit hex values, such as #275d08.");
+      return;
+    }
+
+    setSavingTheme(true);
+    try {
+      const updated = await adminFetch<SettingsResponse>("settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          clientProfile: {
+            ...profileRaw,
+            theme: {
+              ...asRecord(profileRaw.theme),
+              ...nextTheme,
+            },
+          },
+        }),
+      });
+      const raw = asRecord(updated.clientProfile);
+      setProfileRaw(raw);
+      setTheme(themeFromRaw(raw, nextTheme));
+      await refreshWebsiteConfig();
+      toast.success("Theme colours saved.");
+    } catch (error) {
+      toast.error(
+        getAdminErrorMessage(error, "Could not save the theme colours."),
+      );
+    } finally {
+      setSavingTheme(false);
+    }
+  }
+
+  async function saveIntroCopy() {
+    setSavingIntroCopy(true);
+    try {
+      const existingSections = asRecord(profileRaw.sections);
+      const trimmedIntroCopy = Object.fromEntries(
+        websiteIntroCopyKeys.map((key) => [key, introCopy[key].trim()]),
+      );
+      const updated = await adminFetch<SettingsResponse>("settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          clientProfile: {
+            ...profileRaw,
+            sections: {
+              ...existingSections,
+              intro: trimmedIntroCopy,
+            },
+          },
+        }),
+      });
+      const raw = asRecord(updated.clientProfile);
+      setProfileRaw(raw);
+      setIntroCopy(introCopyFromRaw(raw, fallbackIntroCopy));
+      await refreshWebsiteConfig();
+      toast.success("Intro section text saved.");
+    } catch (error) {
+      toast.error(
+        getAdminErrorMessage(error, "Could not save the intro section text."),
+      );
+    } finally {
+      setSavingIntroCopy(false);
     }
   }
 
@@ -487,6 +658,7 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
       const raw = asRecord(updated.clientProfile);
       setProfileRaw(raw);
       setEventsCopy(eventsCopyFromRaw(raw, fallbackEventsCopy));
+      void refreshWebsiteConfig();
       toast.success("Events section text saved.");
     } catch (error) {
       toast.error(
@@ -546,6 +718,7 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
         tabs={[
           { id: "general", label: "General" },
           { id: "branding", label: "Branding" },
+          { id: "intro", label: "Intro section" },
           { id: "events", label: "Events" },
           { id: "notifications", label: "Notifications" },
         ]}
@@ -732,43 +905,165 @@ export function AdminSettingsView({ currentUser }: { currentUser: AuthUser }) {
                 <AdminSectionCard
                   title="Theme colours"
                   description="Brand palette applied through the shared design tokens."
+                  action={
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={savingTheme || !canManage}
+                      onClick={() => void saveTheme()}
+                    >
+                      {savingTheme ? "Saving…" : "Save theme"}
+                    </Button>
+                  }
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-4">
                     {(
                       [
-                        ["Primary", theme.primary],
-                        ["Secondary", theme.secondary],
-                        ["Background", theme.background],
+                        ["Primary", "primary"],
+                        ["Secondary", "secondary"],
+                        ["Background", "background"],
                       ] as const
-                    ).map(([label, color]) => (
-                      <div
-                        key={label}
-                        className="flex items-center justify-between gap-4 rounded-xs border border-outline-variant/60 bg-surface-low px-4 py-3"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span
-                            aria-hidden
-                            className="h-8 w-8 rounded-xs border border-outline-variant/60"
-                            style={{ backgroundColor: color }}
-                          />
-                          <span className="type-label-md text-on-surface">
-                            {label}
-                          </span>
+                    ).map(([label, key]) => {
+                      const color = theme[key];
+                      const pickerValue = HEX_COLOUR_PATTERN.test(color)
+                        ? color.length === 4
+                          ? `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}`
+                          : color
+                        : "#000000";
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-xs border border-outline-variant/60 bg-surface-low px-4 py-3"
+                        >
+                          <div className="flex items-end gap-3">
+                            <label
+                              className="relative block h-10 w-10 shrink-0 overflow-hidden rounded-xs border border-outline-variant/80"
+                              style={{ backgroundColor: color }}
+                              title={`Choose ${label.toLowerCase()} colour`}
+                            >
+                              <input
+                                type="color"
+                                aria-label={`${label} colour picker`}
+                                value={pickerValue}
+                                disabled={!canManage}
+                                onChange={(event) =>
+                                  setTheme((current) => ({
+                                    ...current,
+                                    [key]: event.target.value,
+                                  }))
+                                }
+                                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              />
+                            </label>
+                            <InputField
+                              label={label}
+                              name={`theme-${key}`}
+                              value={color}
+                              disabled={!canManage}
+                              spellCheck={false}
+                              placeholder="#275d08"
+                              onChange={(event) =>
+                                setTheme((current) => ({
+                                  ...current,
+                                  [key]: event.target.value,
+                                }))
+                              }
+                              className="flex-1"
+                              inputClassName="font-mono uppercase"
+                            />
+                          </div>
                         </div>
-                        <code className="type-label-sm uppercase text-on-surface-variant">
-                          {color}
-                        </code>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <p className="type-body-sm mt-4 text-on-surface-variant">
-                    Update the default palette in{" "}
+                    Changes apply to the admin workspace and public site
+                    immediately after saving. Defaults live in{" "}
                     <code className="font-mono text-xs text-on-surface">
                       config/website.ts
-                    </code>{" "}
-                    or save it through the public site settings API.
+                    </code>
+                    .
                   </p>
                 </AdminSectionCard>
+              </div>
+            </div>
+          ) : null}
+
+          {activeTab === "intro" ? (
+            <div className="space-y-6">
+              <AdminSectionCard
+                title="Intro section text"
+                description='Edit the public copy for the "Welcome to the hills" section shown on the home page and the about page. Defaults live in config/website.ts.'
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={savingIntroCopy || !canManage}
+                    onClick={() => void saveIntroCopy()}
+                  >
+                    {savingIntroCopy ? "Saving…" : "Save intro text"}
+                  </Button>
+                }
+              >
+                <p className="type-body-sm text-on-surface-variant">
+                  Empty fields fall back to the default copy in{" "}
+                  <code className="font-mono text-xs text-on-surface">
+                    config/website.ts
+                  </code>
+                  . Keep any placeholders shown in the field hints.
+                </p>
+              </AdminSectionCard>
+
+              {introCopyGroups.map((group) => (
+                <AdminSectionCard
+                  key={group.title}
+                  title={group.title}
+                  description={group.description}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {group.fields.map((field) => {
+                      const value = introCopy[field.key];
+                      const updateValue = (nextValue: string) =>
+                        setIntroCopy((current) => ({
+                          ...current,
+                          [field.key]: nextValue,
+                        }));
+
+                      return field.multiline ? (
+                        <TextareaField
+                          key={field.key}
+                          label={field.label}
+                          name={`intro-${field.key}`}
+                          hint={field.hint}
+                          rows={4}
+                          value={value}
+                          onChange={(event) => updateValue(event.target.value)}
+                          className="sm:col-span-2"
+                        />
+                      ) : (
+                        <InputField
+                          key={field.key}
+                          label={field.label}
+                          name={`intro-${field.key}`}
+                          hint={field.hint}
+                          value={value}
+                          onChange={(event) => updateValue(event.target.value)}
+                          className={field.hint ? "sm:col-span-2" : undefined}
+                        />
+                      );
+                    })}
+                  </div>
+                </AdminSectionCard>
+              ))}
+              <div className="flex justify-end">
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={savingIntroCopy || !canManage}
+                  onClick={() => void saveIntroCopy()}
+                >
+                  {savingIntroCopy ? "Saving…" : "Save intro text"}
+                </Button>
               </div>
             </div>
           ) : null}

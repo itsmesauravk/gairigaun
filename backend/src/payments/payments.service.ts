@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { QueryResultRow } from 'pg';
 import {
   depositAmount,
@@ -10,6 +15,8 @@ import { createReference } from '../common/utils/reference';
 import { VillaRow } from '../common/utils/rows';
 import { BookingsService } from '../bookings/bookings.service';
 import { DatabaseService } from '../database/database.service';
+import { MailService } from '../mail/mail.service';
+import { bookingConfirmedTemplate } from '../mail/templates';
 import { CreatePaymentDto, ListPaymentsQueryDto } from './dto/payment.dto';
 
 interface PaymentRow extends QueryResultRow {
@@ -62,15 +69,27 @@ function mapPayment(row: PaymentRow) {
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly db: DatabaseService,
     private readonly bookings: BookingsService,
+    private readonly mail: MailService,
   ) {}
 
   async create(dto: CreatePaymentDto) {
     const nights = stayNights(dto.arrival, dto.departure);
     if (nights < 1) {
       throw new BadRequestException('Departure must be after arrival.');
+    }
+    const todayResult = await this.db.query<{ today: string }>(
+      'SELECT CURRENT_DATE::text AS today',
+    );
+    const today = todayResult.rows[0]?.today ?? new Date().toISOString().slice(0, 10);
+    if (dto.arrival < today) {
+      throw new BadRequestException(
+        'Check-in date cannot be in the past. Please choose a new date.',
+      );
     }
 
     const villaResult = await this.db.query<VillaRow>(
@@ -93,19 +112,26 @@ export class PaymentsService {
     const email = dto.email.trim().toLowerCase();
 
     const { booking, payment } = await this.db.transaction(async (client) => {
+      // Lock the villa row so two payments for the same dates cannot both pass.
+      await client.query('SELECT id FROM villas WHERE id = $1 FOR UPDATE', [
+        villa.id,
+      ]);
+      // Only a confirmed booking holds dates. Other pending requests do not
+      // block this payment.
       const overlap = await client.query(
         `SELECT 1 FROM bookings
-         WHERE status IN ('pending', 'confirmed')
+         WHERE intent = 'booking'
+           AND status = 'confirmed'
+           AND type = 'stay'
            AND check_in < $2::date
            AND check_out > $1::date
            AND (villa_id = $3 OR (villa_id IS NULL AND lower(item) = lower($4)))
-           AND lower(guest_email) <> $5
          LIMIT 1`,
-        [dto.arrival, dto.departure, villa.id, villa.name, email],
+        [dto.arrival, dto.departure, villa.id, villa.name],
       );
       if (overlap.rowCount) {
-        throw new BadRequestException(
-          `${villa.name} is already held for some of those dates. Please choose different dates.`,
+        throw new ConflictException(
+          `${villa.name} is already booked for some of those dates. Please choose different dates or another villa.`,
         );
       }
 
@@ -123,6 +149,32 @@ export class PaymentsService {
         deposit,
         notes: dto.notes,
       });
+
+      // This stay is now confirmed. Reject other pending requests that overlap.
+      await client.query(
+        `UPDATE bookings
+         SET status = 'rejected',
+             admin_notes = CASE
+               WHEN admin_notes IS NULL OR admin_notes = '' THEN $5
+               ELSE admin_notes || E'\n' || $5
+             END,
+             updated_at = NOW()
+         WHERE intent = 'booking'
+           AND status = 'pending'
+           AND type = 'stay'
+           AND id <> $1
+           AND check_in < $3::date
+           AND check_out > $2::date
+           AND (villa_id = $4 OR (villa_id IS NULL AND lower(item) = lower($6)))`,
+        [
+          booking.id,
+          dto.arrival,
+          dto.departure,
+          villa.id,
+          `Rejected automatically: dates were confirmed by booking ${booking.reference}.`,
+          villa.name,
+        ],
+      );
 
       const paymentResult = await client.query<PaymentRow>(
         `INSERT INTO payments
@@ -167,6 +219,33 @@ export class PaymentsService {
       paymentDetail: payment.payment_detail,
       paidAt: toIsoTimestamp(payment.paid_at),
     };
+
+    try {
+      await this.mail.sendTemplate(
+        bookingConfirmedTemplate,
+        {
+          guestName: booking.guestName,
+          reference: booking.reference,
+          item: payment.villa_name,
+          checkIn: receipt.arrival ?? dto.arrival,
+          checkOut: receipt.departure ?? dto.departure,
+          guests: payment.guests,
+          nights: payment.nights,
+          total: payment.total,
+          amountPaid: booking.amountPaid,
+          method: payment.method,
+          paidAt: receipt.paidAt ?? new Date().toISOString(),
+          notes: payment.notes,
+        },
+        { to: payment.guest_email, tags: ['bookings', 'payments'] },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to send booking confirmation email for ${booking.reference}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
 
     return {
       ok: true,

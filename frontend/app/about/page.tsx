@@ -1,16 +1,13 @@
-import type { Metadata } from "next";
 import { PublicSiteLayout } from "@/components/layout/PublicSiteLayout";
 import { Intro } from "@/components/sections/Intro";
-import { getWebsiteConfig } from "@/lib/site-config/get-website-config";
+import {
+  usePageTitle,
+  useWebsiteConfig,
+} from "@/components/site/WebsiteConfigProvider";
 
-export const metadata: Metadata = {
-  title: "About",
-  description:
-    "The story of Gairigaun Eco Regency — a garden retreat in the quiet hills of Chandragiri, Kathmandu.",
-};
-
-export default async function AboutPage() {
-  const website = await getWebsiteConfig();
+export default function AboutPage() {
+  const website = useWebsiteConfig();
+  usePageTitle("About");
 
   return (
     <PublicSiteLayout>

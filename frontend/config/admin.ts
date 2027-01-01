@@ -153,12 +153,6 @@ export const adminNavigation: AdminNavGroup[] = [
     label: "System",
     items: [
       {
-        label: "Profile",
-        href: "/admin/profile",
-        icon: "user",
-        description: "Your admin account and password",
-      },
-      {
         label: "Team & roles",
         href: "/admin/team",
         icon: "team",
@@ -175,6 +169,14 @@ export const adminNavigation: AdminNavGroup[] = [
     ],
   },
 ];
+
+/** Profile is opened from the user card at the bottom of the sidebar. */
+export const adminProfileNavItem: AdminNavItem = {
+  label: "Profile",
+  href: "/admin/profile",
+  icon: "user",
+  description: "Your admin account and password",
+};
 
 export function getAdminNavigation(
   roles: readonly string[],
@@ -249,6 +251,7 @@ export function canAccessAdminPath(
 }
 
 export function findAdminNavItem(pathname: string): AdminNavItem | undefined {
+  if (pathname === adminProfileNavItem.href) return adminProfileNavItem;
   const items = adminNavigation.flatMap((group) => group.items);
   return (
     items.find((item) => item.href === pathname) ??

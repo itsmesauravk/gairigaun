@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/AppLink";
 import { activeClient } from "@/config/client";
 import { getAdminNavigation } from "@/config/admin";
 import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
@@ -165,23 +165,30 @@ export function AdminSidebar({
           <AdminIcon name="arrowUpRight" className="h-4 w-4" />
         </Link>
 
-        <div className="flex items-center gap-3 rounded-xs border border-outline-variant/60 bg-surface-low p-3">
-          <AdminAvatar
-            name={user.displayName}
-            size="md"
-            tone={isSuperAdmin ? "secondary" : "primary"}
-          />
+        <div className="flex items-center gap-1.5 rounded-xs border border-outline-variant/60 bg-surface-low p-1.5 pr-2 transition-colors focus-within:border-primary/50 hover:border-primary/40">
           <Link
             href="/admin/profile"
             onClick={onNavigate}
-            className="min-w-0 flex-1 rounded-xs transition-colors hover:text-primary"
+            aria-label="Open profile"
+            className="group flex min-w-0 flex-1 items-center gap-3 rounded-xs p-1.5 transition-colors hover:bg-surface-container/70"
           >
-            <p className="type-label-md truncate text-on-surface">
-              {user.displayName}
-            </p>
-            <p className="type-body-sm truncate text-on-surface-variant">
-              {roleLabel}
-            </p>
+            <AdminAvatar
+              name={user.displayName}
+              size="md"
+              tone={isSuperAdmin ? "secondary" : "primary"}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="type-label-md block truncate text-on-surface group-hover:text-primary">
+                {user.displayName}
+              </span>
+              <span className="type-body-sm block truncate text-on-surface-variant">
+                {roleLabel}
+              </span>
+            </span>
+            <AdminIcon
+              name="chevronRight"
+              className="h-3.5 w-3.5 shrink-0 text-outline transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary"
+            />
           </Link>
           <LogoutButton compact variant="ghost" size="sm" />
         </div>

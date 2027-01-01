@@ -1,16 +1,14 @@
-import type { Metadata } from "next";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { AdminPackagesView } from "@/components/admin/AdminPackagesView";
-import { requireAdminPagePermission } from "@/lib/auth/session";
+import { usePageTitle } from "@/components/site/WebsiteConfigProvider";
+import { useRequireAdminPermission } from "@/lib/auth/session";
 
-export const metadata: Metadata = {
-  title: "Packages",
-};
+const permissions = ["packages.view"] as const;
 
-export const instant = false;
-
-export default async function AdminPackagesPage() {
-  const user = await requireAdminPagePermission(["packages.view"]);
+export default function AdminPackagesPage() {
+  usePageTitle("Packages");
+  const user = useRequireAdminPermission(permissions);
+  if (!user) return null;
   return (
     <div className="space-y-6">
       <AdminPageHeader

@@ -1,7 +1,9 @@
 "use client";
 
+import { publicApiFetch } from "@/lib/api/backend";
+import { resolveAssetUrl } from "@/lib/api/client";
 import { useEffect, useMemo, useState } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/AppImage";
 import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
 import { Badge } from "@/components/ui/Badge";
@@ -11,13 +13,14 @@ import { Reveal } from "@/components/ui/Reveal";
 import { Section } from "@/components/ui/Section";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ArrowRightIcon, PlayIcon, VolumeIcon } from "@/components/ui/icons";
-import { useWebsiteConfig } from "@/components/site/WebsiteConfigProvider";
-import { cn } from "@/lib/cn";
 import {
-  galleryCategories as fallbackGalleryCategories,
-  galleryItems as fallbackGalleryItems,
-  type GalleryCategoryOption,
-  type GalleryItem,
+  useWebsiteConfig,
+  useWebsiteConfigReady,
+} from "@/components/site/WebsiteConfigProvider";
+import { cn } from "@/lib/cn";
+import type {
+  GalleryCategoryOption,
+  GalleryItem,
 } from "@/lib/content";
 
 type FilterId = string;
@@ -36,17 +39,18 @@ export function Gallery({
   maxItems?: number;
 }) {
   const website = useWebsiteConfig();
-  const [items, setItems] = useState<GalleryItem[]>(fallbackGalleryItems);
-  const [categories, setCategories] = useState<GalleryCategoryOption[]>(
-    fallbackGalleryCategories,
-  );
+  const configReady = useWebsiteConfigReady();
+  const enabled = configReady && website.features.gallery;
+  const [items, setItems] = useState<GalleryItem[]>([]);
+  const [categories, setCategories] = useState<GalleryCategoryOption[]>([]);
   const [filter, setFilter] = useState<FilterId>("all");
   const [lightboxIndex, setLightboxIndex] = useState(-1);
   const [videoItem, setVideoItem] = useState<GalleryItem | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-    fetch("/api/gallery", { cache: "no-store" })
+    publicApiFetch("/api/gallery", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then(
         (
@@ -67,13 +71,13 @@ export function Gallery({
         },
       )
       .catch(() => {
-        // Keep the built-in gallery if the API is unavailable.
+        // Leave the gallery empty when the API is unavailable.
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   const filters = useMemo<{ id: FilterId; label: string }[]>(
     () => [
@@ -120,7 +124,7 @@ export function Gallery({
   const slides = useMemo(
     () =>
       photoItems.map((item) => ({
-        src: item.src,
+        src: resolveAssetUrl(item.src),
         alt: item.alt,
         title: item.caption,
       })),
@@ -140,6 +144,8 @@ export function Gallery({
     const index = photoItems.findIndex((photo) => photo.id === item.id);
     if (index >= 0) setLightboxIndex(index);
   }
+
+  if (!enabled) return null;
 
   return (
     <Section tone="white" id="gallery">
@@ -346,18 +352,22 @@ export function Gallery({
           <div className="space-y-4">
             <div className="overflow-hidden rounded-xs bg-inverse-surface">
               <video
-                key={videoItem.videoSrc}
+                key={resolveAssetUrl(videoItem.videoSrc)}
                 controls
                 autoPlay
                 muted
                 loop
                 playsInline
-                poster={videoItem.poster}
+                poster={
+                  videoItem.poster
+                    ? resolveAssetUrl(videoItem.poster)
+                    : undefined
+                }
                 className="h-auto max-h-[65svh] w-full object-contain"
               >
-                <source src={videoItem.videoSrc} type="video/mp4" />
+                <source src={resolveAssetUrl(videoItem.videoSrc)} type="video/mp4" />
                 Your browser does not support embedded video. You can{" "}
-                <a href={videoItem.videoSrc} className="underline">
+                <a href={resolveAssetUrl(videoItem.videoSrc)} className="underline">
                   open the film directly
                 </a>
                 .
