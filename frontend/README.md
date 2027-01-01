@@ -69,7 +69,7 @@ Uploads go through `POST /api/storage/images` on the backend with the admin sess
 
 Website defaults (name/title, logo and favicon, theme colours, typography, navigation, footer, contact details, metadata and feature switches) live in `config/website.ts`, with no business content. Runtime values come from the backend `/api/site` profile, validated and deeply merged over those defaults by `lib/site-config/*`; partial, null or invalid backend values fall back safely field by field. Public and admin components read the normalized config via `useWebsiteConfig()` so branding, logo, theme, contact details and enabled sections stay in sync. Admin-only login copy remains in `config/client.ts`, and `config/admin.ts` builds navigation while hiding items for disabled features or restricted roles. Business content (villas, packages, events, gallery, journal, reviews) remains in `config/clients/gairigaun.ts`.
 
-The first super admin is created on the backend with `pnpm seed` (or `POST /api/auth/register-super-admin`), then the account can sign in at `/admin/login`. Further admins, roles and permissions are managed from `/admin/team`.
+The first super admin is created on the backend with `pnpm seed` (or `POST /api/auth/register-super-admin` while `REGISTER_SUPERADMIN=true`), then the account can sign in at `/admin/login`. Further admins, roles and permissions are managed from `/admin/team`.
 
 ## Forms & data
 

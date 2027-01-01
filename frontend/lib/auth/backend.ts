@@ -128,6 +128,27 @@ export async function verifyOtpWithBackend(
   }
 }
 
+export async function resendOtpWithBackend(
+  challengeToken: string,
+): Promise<BackendResult<LoginChallenge>> {
+  try {
+    const response = await backendFetch("/api/auth/resend-otp", {
+      method: "POST",
+      body: JSON.stringify({ challengeToken }),
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        message: await readErrorMessage(response),
+      };
+    }
+    return { ok: true, data: (await response.json()) as LoginChallenge };
+  } catch (error) {
+    return serviceUnavailable(error);
+  }
+}
+
 export async function refreshWithBackend(
   refreshToken?: string,
 ): Promise<BackendResult<AuthSession>> {

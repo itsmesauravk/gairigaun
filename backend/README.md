@@ -105,8 +105,10 @@ The React frontend renders stored image URLs directly with standard `<img>` elem
 ## Rules
 
 1. Super admin is registered through `POST /api/auth/register-super-admin` (or alias `/api/auth/bootstrap-super-admin`).
-   - When no super admin exists, the endpoint is open to bootstrap the first one.
-   - Once a super admin exists, the request must include a super admin Bearer token.
+   - This endpoint is disabled by default and returns `401 Unauthorized`. Set `REGISTER_SUPERADMIN=true` to enable it (for example while bootstrapping the first super admin).
+   - When enabled and no super admin exists, the endpoint is open to bootstrap the first one.
+   - When enabled and a super admin already exists, the request must include a super admin Bearer token.
+   - `pnpm seed` always works and does not depend on `REGISTER_SUPERADMIN`.
    - Super admins can also be created via `POST /api/admins` by assigning the `super_admin` role.
 2. Creating permissions (`POST /api/permissions`) and roles (`POST /api/roles`, `PATCH /api/roles/:id/permissions`) requires `super_admin`.
 3. Adding admins (`POST /api/admins`) and assigning roles (`PATCH /api/admins/:id/roles`) requires `super_admin`.
@@ -122,9 +124,11 @@ All routes are prefixed with `/api`.
 | Method | Route | Auth | Description |
 | --- | --- | --- | --- |
 | POST | `/auth/register` | Public | Register a regular `user` account |
-| POST | `/auth/register-super-admin` | Public when no super admin exists, otherwise `super_admin` | Register a super admin |
+| POST | `/auth/register-super-admin` | Disabled unless `REGISTER_SUPERADMIN=true`; then public when no super admin exists, otherwise `super_admin` | Register a super admin |
 | POST | `/auth/bootstrap-super-admin` | Same as above | Alias |
-| POST | `/auth/login` | Public | Returns access token, refresh token, and user |
+| POST | `/auth/login` | Public | Returns a login OTP challenge for admin accounts, or tokens for regular users |
+| POST | `/auth/verify-otp` | Public | Verifies the login OTP and returns tokens and user |
+| POST | `/auth/resend-otp` | Public (valid challenge token) | Sends a new login OTP and returns a fresh challenge |
 | POST | `/auth/refresh` | Refresh token body | Rotates refresh token and issues new tokens |
 | POST | `/auth/logout` | Refresh token body | Revokes the refresh token |
 | GET | `/auth/me` | Bearer | Current user with roles and permissions |
@@ -215,7 +219,7 @@ curl -X POST http://localhost:3000/api/storage/images \
 ## Example flow
 
 ```bash
-# 1. Bootstrap the first super admin
+# 1. Bootstrap the first super admin (requires REGISTER_SUPERADMIN=true in .env)
 curl -X POST http://localhost:3000/api/auth/register-super-admin \
   -H 'Content-Type: application/json' \
   -d '{"email":"super@gairigaun.com","password":"StrongPass123!","displayName":"Super Admin"}'

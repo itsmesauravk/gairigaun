@@ -6,6 +6,7 @@ type InputFieldProps = Omit<ComponentProps<"input">, "className"> & {
   hint?: string;
   error?: string;
   icon?: ReactNode;
+  trailing?: ReactNode;
   className?: string;
   inputClassName?: string;
   tone?: "default" | "on-dark";
@@ -18,6 +19,7 @@ export function InputField({
   hint,
   error,
   icon,
+  trailing,
   className,
   inputClassName,
   tone = "default",
@@ -68,6 +70,11 @@ export function InputField({
           )}
           {...props}
         />
+        {trailing ? (
+          <span className="absolute top-1/2 right-2 -translate-y-1/2">
+            {trailing}
+          </span>
+        ) : null}
       </div>
       {error ? (
         <p

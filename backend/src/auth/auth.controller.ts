@@ -27,6 +27,7 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterSuperAdminDto } from './dto/register-super-admin.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ResendOtpDto } from './dto/resend-otp.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface';
@@ -114,6 +115,16 @@ export class AuthController {
     const result = await this.auth.verifyOtp(dto);
     setAuthCookies(response, result);
     return result;
+  }
+
+  @Post('resend-otp')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Send a new login OTP for an active verification session',
+  })
+  resendOtp(@Body() dto: ResendOtpDto) {
+    return this.auth.resendOtp(dto);
   }
 
   @Post('refresh')

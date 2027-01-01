@@ -75,5 +75,16 @@ export function validateEnv(config: Record<string, unknown>) {
     );
   }
 
+  const rawRegisterSuperAdmin = config.REGISTER_SUPERADMIN;
+  if (isPresent(rawRegisterSuperAdmin)) {
+    const normalized = String(rawRegisterSuperAdmin).trim().toLowerCase();
+    if (normalized !== 'true' && normalized !== 'false') {
+      throw new Error('REGISTER_SUPERADMIN must be "true" or "false"');
+    }
+    config.REGISTER_SUPERADMIN = normalized;
+  } else {
+    config.REGISTER_SUPERADMIN = 'false';
+  }
+
   return config;
 }

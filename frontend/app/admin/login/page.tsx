@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AdminBrand } from "@/components/admin/AdminBrand";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { LoginForm } from "@/components/admin/LoginForm";
+import { ShieldCheckIcon } from "@/components/ui/icons";
 import { usePageTitle } from "@/components/site/WebsiteConfigProvider";
 import { activeClient } from "@/config/client";
 import { loadAdminSession } from "@/lib/auth/backend";
@@ -39,6 +40,10 @@ export default function AdminLoginPage() {
           aria-hidden
           className="pointer-events-none absolute -bottom-32 -left-16 h-80 w-80 rounded-full border border-on-primary/10"
         />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute top-1/3 right-10 h-40 w-40 rounded-full bg-on-primary/5 blur-2xl"
+        />
         <div className="relative">
           <div className="inline-flex rounded-xs bg-surface-lowest p-4 shadow-warm">
             <AdminBrand priority className="h-24 w-auto" />
@@ -71,34 +76,39 @@ export default function AdminLoginPage() {
         </p>
       </section>
 
-      <section className="flex items-center justify-center px-5 py-12 md:px-10">
-        <div className="w-full max-w-md">
-          <div className="mb-10 flex items-center justify-between lg:hidden">
+      <section className="flex flex-col px-5 py-10 md:px-10 lg:py-14">
+        <div className="flex w-full items-center justify-between lg:justify-end">
+          <div className="flex items-center lg:hidden">
             <AdminBrand priority className="h-14 w-auto" />
-            <Link
-              href="/"
-              className="type-label-sm uppercase text-on-surface-variant hover:text-primary"
-            >
-              ← Site
-            </Link>
           </div>
+          <Link
+            href="/"
+            className="type-label-sm uppercase text-on-surface-variant transition-colors hover:text-primary"
+          >
+            ← Site
+          </Link>
+        </div>
 
-          <p className="type-label-md uppercase text-secondary">Staff access</p>
-          <h1 className="type-display-lg mt-2">Admin sign in</h1>
-          <p className="type-body-md mt-3 text-on-surface-variant">
-            Sign in with an admin account to open the protected workspace.
-          </p>
-
-          <LoginForm />
-
-          <div className="mt-8 border-t border-outline-variant/60 pt-6">
-            <p className="type-body-sm text-on-surface-variant">
-              Unable to login? Contact with our{" "}
-              <code className="font-mono text-xs text-on-surface">
-                pnpm seed
-              </code>{" "}
-              in the backend to create the first super admin account.
+        <div className="flex flex-1 items-center">
+          <div className="mx-auto w-full max-w-sm py-10">
+            <p className="type-label-md uppercase text-secondary">
+              Admin workspace
             </p>
+            <h1 className="type-display-lg mt-2">Sign in</h1>
+            <p className="type-body-md mt-3 text-on-surface-variant">
+              Use your staff account to open the admin workspace. We email a
+              one-time code to finish each sign-in.
+            </p>
+
+            <LoginForm />
+
+            <div className="mt-8 flex items-start gap-3 border-t border-outline-variant/60 pt-6">
+              <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-outline" />
+              <p className="type-body-sm text-on-surface-variant">
+                Protected area. Access is limited to authorized staff. If you
+                need an account, contact your workspace administrator.
+              </p>
+            </div>
           </div>
         </div>
       </section>

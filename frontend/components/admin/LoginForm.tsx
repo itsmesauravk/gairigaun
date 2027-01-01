@@ -16,6 +16,9 @@ import { Button } from "@/components/ui/Button";
 import { InputField } from "@/components/ui/InputField";
 import {
   ArrowRightIcon,
+  ClockIcon,
+  EyeIcon,
+  EyeOffIcon,
   LoaderIcon,
   MailIcon,
   ShieldCheckIcon,
@@ -26,6 +29,7 @@ import {
   isLoginChallenge,
   loginWithBackend,
   logoutWithBackend,
+  resendOtpWithBackend,
   verifyOtpWithBackend,
 } from "@/lib/auth/backend";
 
@@ -38,9 +42,17 @@ const errorMessages: Record<string, string> = {
 type LoginStep = "credentials" | "otp";
 
 const OTP_LENGTH = 6;
+const RESEND_COOLDOWN_SECONDS = 30;
 
 function emptyOtp(): string[] {
   return Array.from({ length: OTP_LENGTH }, () => "");
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
 export function LoginForm() {
@@ -56,12 +68,39 @@ export function LoginForm() {
   const [step, setStep] = useState<LoginStep>("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [challengeToken, setChallengeToken] = useState("");
   const [otpDigits, setOtpDigits] = useState<string[]>(emptyOtp);
   const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const otp = otpDigits.join("");
   const [error, setError] = useState<string | null>(initialError);
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [otpExpiresAt, setOtpExpiresAt] = useState<number | null>(null);
+  const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(
+    null,
+  );
+  const [now, setNow] = useState(() => Date.now());
+  const busyRef = useRef(false);
+  const autoSubmittedRef = useRef("");
+  const submitOtpRef = useRef<() => Promise<void>>(async () => {});
+
+  const expiresInSeconds =
+    otpExpiresAt === null
+      ? null
+      : Math.max(0, Math.ceil((otpExpiresAt - now) / 1000));
+  const resendWaitSeconds =
+    resendAvailableAt === null
+      ? 0
+      : Math.max(0, Math.ceil((resendAvailableAt - now) / 1000));
+  const otpExpired = expiresInSeconds !== null && expiresInSeconds <= 0;
+
+  useEffect(() => {
+    if (step !== "otp") return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [step]);
 
   useEffect(() => {
     if (step !== "otp") return;
@@ -70,6 +109,19 @@ export function LoginForm() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [step]);
+
+  useEffect(() => {
+    submitOtpRef.current = submitOtp;
+  });
+
+  useEffect(() => {
+    if (step !== "otp" || submitting || otp.length !== OTP_LENGTH) return;
+    if (otpExpired) return;
+    const key = `${challengeToken}:${otp}`;
+    if (autoSubmittedRef.current === key) return;
+    autoSubmittedRef.current = key;
+    void submitOtpRef.current();
+  }, [otp, step, submitting, challengeToken, otpExpired]);
 
   function focusOtpInput(index: number) {
     const target = Math.max(0, Math.min(index, OTP_LENGTH - 1));
@@ -93,15 +145,10 @@ export function LoginForm() {
       return next;
     });
     const lastFilled = Math.min(startIndex + digits.length - 1, OTP_LENGTH - 1);
-    focusOtpInput(
-      lastFilled < OTP_LENGTH - 1 ? lastFilled + 1 : lastFilled,
-    );
+    focusOtpInput(lastFilled < OTP_LENGTH - 1 ? lastFilled + 1 : lastFilled);
   }
 
-  function handleOtpChange(
-    index: number,
-    event: ChangeEvent<HTMLInputElement>,
-  ) {
+  function handleOtpChange(index: number, event: ChangeEvent<HTMLInputElement>) {
     const raw = event.target.value.replace(/\D/g, "");
     if (!raw) {
       setOtpDigits((current) => {
@@ -199,59 +246,136 @@ export function LoginForm() {
     navigate(next, { replace: true });
   }
 
+  function startOtpStep(token: string, expiresIn: number) {
+    const nowMs = Date.now();
+    setChallengeToken(token);
+    setOtpDigits(emptyOtp());
+    autoSubmittedRef.current = "";
+    setOtpExpiresAt(nowMs + Math.max(1, expiresIn) * 1000);
+    setResendAvailableAt(nowMs + RESEND_COOLDOWN_SECONDS * 1000);
+    setNow(nowMs);
+    setError(null);
+    setStep("otp");
+  }
+
+  function backToCredentials() {
+    setStep("credentials");
+    setChallengeToken("");
+    setOtpDigits(emptyOtp());
+    autoSubmittedRef.current = "";
+    setOtpExpiresAt(null);
+    setResendAvailableAt(null);
+    setError(null);
+  }
+
   async function submitCredentials() {
-    const result = await loginWithBackend(email.trim(), password);
-    if (!result.ok) {
-      const message =
-        result.message || "Unable to sign in. Please try again.";
+    setError(null);
+    try {
+      const result = await loginWithBackend(email.trim(), password);
+      if (!result.ok) {
+        const message =
+          result.message || "Unable to sign in. Please try again.";
+        setError(message);
+        toast.error(message);
+        return;
+      }
+
+      if (isLoginChallenge(result.data)) {
+        startOtpStep(result.data.challengeToken, result.data.expiresIn);
+        return;
+      }
+
+      if (!isAdminUser(result.data.user)) {
+        await logoutWithBackend();
+        const message = "This account does not have admin access.";
+        setError(message);
+        toast.error(message);
+        return;
+      }
+
+      completeSignIn(result.data.user?.displayName);
+    } catch {
+      const message = "Unable to reach the server. Please try again.";
       setError(message);
       toast.error(message);
-      return;
     }
-
-    if (isLoginChallenge(result.data)) {
-      setChallengeToken(result.data.challengeToken);
-      setOtpDigits(emptyOtp());
-      setError(null);
-      setStep("otp");
-      return;
-    }
-
-    if (!isAdminUser(result.data.user)) {
-      await logoutWithBackend();
-      const message = "This account does not have admin access.";
-      setError(message);
-      toast.error(message);
-      return;
-    }
-
-    completeSignIn(result.data.user?.displayName);
   }
 
   async function submitOtp() {
+    if (busyRef.current || resending) return;
     if (!/^\d{6}$/.test(otp)) {
       setError("Enter the 6-digit verification code.");
       return;
     }
-
-    const result = await verifyOtpWithBackend(challengeToken, otp);
-    if (!result.ok) {
-      const message =
-        result.message || "Unable to verify the code. Please try again.";
-      setError(message);
-      toast.error(message);
+    if (otpExpired) {
+      setError("This code has expired. Request a new code to continue.");
       return;
     }
 
-    if (!isAdminUser(result.data.user)) {
-      await logoutWithBackend();
-      const message = "This account does not have admin access.";
+    busyRef.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await verifyOtpWithBackend(challengeToken, otp);
+      if (!result.ok) {
+        const message =
+          result.message || "Unable to verify the code. Please try again.";
+        setError(message);
+        toast.error(message);
+        return;
+      }
+
+      if (!isAdminUser(result.data.user)) {
+        await logoutWithBackend();
+        const message = "This account does not have admin access.";
+        setError(message);
+        toast.error(message);
+        return;
+      }
+
+      completeSignIn(result.data.user?.displayName);
+    } catch {
+      const message = "Unable to reach the server. Please try again.";
       setError(message);
       toast.error(message);
-      return;
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
     }
+  }
 
-    completeSignIn(result.data.user?.displayName);
+  async function resendCode() {
+    if (resending || busyRef.current || !challengeToken) return;
+    if (resendWaitSeconds > 0) return;
+    setResending(true);
+    setError(null);
+    try {
+      const result = await resendOtpWithBackend(challengeToken);
+      if (!result.ok) {
+        if (result.status === 401) {
+          backToCredentials();
+          const message =
+            "Your verification session expired. Please sign in again.";
+          setError(message);
+          toast.error(message);
+          return;
+        }
+        const message =
+          result.message || "Unable to send a new code. Please try again.";
+        setError(message);
+        toast.error(message);
+        return;
+      }
+      startOtpStep(result.data.challengeToken, result.data.expiresIn);
+      otpInputRefs.current[0]?.focus();
+      toast.success("A new verification code has been sent.");
+    } catch {
+      const message = "Unable to reach the server. Please try again.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setResending(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -263,30 +387,22 @@ export function LoginForm() {
         setError("Enter your email and password.");
         return;
       }
-    }
-
-    setSubmitting(true);
-    try {
-      if (step === "credentials") {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setSubmitting(true);
+      try {
         await submitCredentials();
-      } else {
-        await submitOtp();
+      } finally {
+        busyRef.current = false;
+        setSubmitting(false);
       }
-    } catch {
-      const message = "Unable to reach the server. Please try again.";
-      setError(message);
-      toast.error(message);
-    } finally {
-      setSubmitting(false);
+      return;
     }
+
+    await submitOtp();
   }
 
-  function backToCredentials() {
-    setStep("credentials");
-    setChallengeToken("");
-    setOtpDigits(emptyOtp());
-    setError(null);
-  }
+  const busy = submitting || resending;
 
   return (
     <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
@@ -317,30 +433,43 @@ export function LoginForm() {
           <InputField
             label="Password"
             name="password"
-            type="password"
+            type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             placeholder="Enter your password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             icon={<ShieldCheckIcon className="h-4 w-4" />}
+            inputClassName="pr-11"
+            trailing={
+              <button
+                type="button"
+                onClick={() => setShowPassword((current) => !current)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                disabled={submitting}
+                className="flex h-8 w-8 items-center justify-center rounded-xs text-outline transition-colors hover:text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+              >
+                {showPassword ? (
+                  <EyeOffIcon className="h-4 w-4" />
+                ) : (
+                  <EyeIcon className="h-4 w-4" />
+                )}
+              </button>
+            }
             required
             disabled={submitting}
           />
         </>
       ) : (
         <>
-          <div className="rounded-xs border border-outline-variant/60 bg-surface-low px-4 py-3">
-            <p className="type-label-sm uppercase text-outline">
-              One-time password
-            </p>
-            <p className="type-body-sm mt-1 text-on-surface-variant">
-              Enter the 6-digit verification code to finish signing in as{" "}
-              <span className="text-on-surface">{email.trim()}</span>.
-            </p>
-            <p className="type-body-sm mt-2 text-on-surface-variant">
-              We&apos;ve emailed a fresh 6-digit verification code to{" "}
-              <span className="text-on-surface">{email.trim()}</span>. Check
-              your inbox and spam folder — the code expires shortly.
+          <div className="space-y-2">
+            <p className="type-title-md text-on-surface">Verify it&apos;s you</p>
+            <p className="type-body-sm text-on-surface-variant">
+              We sent a 6-digit code to{" "}
+              <span className="font-medium text-on-surface">
+                {email.trim()}
+              </span>
+              . Enter it below to finish signing in.
             </p>
           </div>
 
@@ -373,21 +502,44 @@ export function LoginForm() {
                   onPaste={(event) => handleOtpPaste(index, event)}
                   onFocus={(event) => event.currentTarget.select()}
                   aria-label={`Verification code digit ${index + 1} of ${OTP_LENGTH}`}
-                  disabled={submitting}
+                  disabled={busy}
                   required={index === 0}
-                  className="type-title-md h-14 w-full min-w-0 rounded-xs border border-outline-variant bg-surface-lowest text-center font-mono text-on-surface transition-colors placeholder:text-outline focus:border-primary focus:outline-none disabled:opacity-60"
+                  className="type-title-md h-12 w-full min-w-0 rounded-xs border border-outline-variant bg-surface-lowest text-center font-mono text-on-surface transition-colors placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:opacity-60 sm:h-14"
                 />
               ))}
             </div>
-            <p className="type-body-sm text-on-surface-variant">
-              Enter each digit or paste the full 6-digit code.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span
+                className={`type-body-sm inline-flex items-center gap-1.5 ${
+                  otpExpired ? "text-error" : "text-on-surface-variant"
+                }`}
+              >
+                <ClockIcon className="h-3.5 w-3.5" />
+                {otpExpired
+                  ? "Code expired"
+                  : expiresInSeconds !== null
+                    ? `Code expires in ${formatCountdown(expiresInSeconds)}`
+                    : "Code expires shortly"}
+              </span>
+              <button
+                type="button"
+                onClick={resendCode}
+                disabled={resending || submitting || resendWaitSeconds > 0}
+                className="type-label-sm uppercase text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {resending
+                  ? "Sending…"
+                  : resendWaitSeconds > 0
+                    ? `Resend in ${resendWaitSeconds}s`
+                    : "Resend code"}
+              </button>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={backToCredentials}
-            disabled={submitting}
+            disabled={busy}
             className="type-label-sm uppercase text-primary hover:underline disabled:opacity-50"
           >
             ← Use a different account
@@ -400,9 +552,9 @@ export function LoginForm() {
         variant="primary"
         size="lg"
         className="w-full"
-        disabled={submitting}
+        disabled={busy || (step === "otp" && otpExpired)}
         iconRight={
-          submitting ? (
+          busy ? (
             <LoaderIcon className="h-4 w-4 animate-spin" />
           ) : (
             <ArrowRightIcon className="h-4 w-4" />
