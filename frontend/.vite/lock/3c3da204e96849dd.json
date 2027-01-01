@@ -1,0 +1,14 @@
+{
+  "command": "dev",
+  "root": "/home/ehorizon/Desktop/offi/ott/gairigaun/frontend",
+  "configFile": null,
+  "mode": "development",
+  "pid": 776954,
+  "startTime": "linux:1798729932:6517011",
+  "urls": {
+    "local": [
+      "http://localhost:3001/"
+    ],
+    "network": []
+  }
+}

@@ -25,6 +25,7 @@ import { adminLoginOtpTemplate } from '../mail/templates';
 import { RedisService } from '../redis/redis.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ResendOtpDto } from './dto/resend-otp.dto';
 import { RegisterSuperAdminDto } from './dto/register-super-admin.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -77,6 +78,7 @@ export class AuthService {
   private readonly accessTtlSeconds: number;
   private readonly refreshTtlSeconds: number;
   private readonly otpTtlSeconds: number;
+  private readonly registerSuperAdminEnabled: boolean;
 
   constructor(
     private readonly db: DatabaseService,
@@ -100,6 +102,10 @@ export class AuthService {
       config.get<string>('LOGIN_OTP_EXPIRES_IN'),
       '5m',
     );
+    this.registerSuperAdminEnabled =
+      (config.get<string>('REGISTER_SUPERADMIN') ?? 'false')
+        .trim()
+        .toLowerCase() === 'true';
   }
 
   async register(dto: RegisterDto): Promise<AuthenticatedUser> {
@@ -147,6 +153,9 @@ export class AuthService {
     expiresIn: number;
     user: AuthenticatedUser;
   }> {
+    if (!this.registerSuperAdminEnabled) {
+      throw new UnauthorizedException('Super admin registration is disabled');
+    }
     const email = this.normalizeEmail(dto.email);
     const passwordHash = await this.passwords.hash(dto.password);
 
@@ -274,6 +283,41 @@ export class AuthService {
 
     const tokens = await this.issueTokens(user);
     return { ...tokens, user };
+  }
+
+  async resendOtp(dto: ResendOtpDto) {
+    const payload = await this.verifyToken<OtpChallengePayload>(
+      dto.challengeToken,
+      this.jwtSecret,
+    );
+    if (
+      payload.type !== 'otp' ||
+      typeof payload.sub !== 'string' ||
+      typeof payload.jti !== 'string'
+    ) {
+      throw new UnauthorizedException('Invalid verification session');
+    }
+
+    const challenge = await this.redis.getLoginChallenge(payload.jti);
+    if (!challenge || challenge.userId !== payload.sub) {
+      throw new UnauthorizedException(
+        'Verification session has expired. Please sign in again.',
+      );
+    }
+
+    let user: AuthenticatedUser;
+    try {
+      user = await this.getProfile(payload.sub);
+    } catch {
+      throw new UnauthorizedException('Account no longer exists');
+    }
+    if (!user.isActive) {
+      throw new UnauthorizedException('Account is inactive');
+    }
+
+    const result = await this.createLoginChallenge(user);
+    await this.redis.deleteLoginChallenge(payload.jti);
+    return result;
   }
 
   async refresh(refreshToken: string) {

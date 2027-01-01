@@ -12,6 +12,8 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Eye,
+  EyeOff,
   Flower2,
   Leaf,
   LoaderCircle,
@@ -69,6 +71,8 @@ export const GuestsIcon = withDefaults(Users, "GuestsIcon");
 export const MapPinIcon = withDefaults(MapPin, "MapPinIcon");
 export const PhoneIcon = withDefaults(Phone, "PhoneIcon");
 export const MailIcon = withDefaults(Mail, "MailIcon");
+export const EyeIcon = withDefaults(Eye, "EyeIcon");
+export const EyeOffIcon = withDefaults(EyeOff, "EyeOffIcon");
 export const StarIcon = withDefaults(Star, "StarIcon");
 export const ChevronDownIcon = withDefaults(ChevronDown, "ChevronDownIcon");
 export const ChevronLeftIcon = withDefaults(ChevronLeft, "ChevronLeftIcon");
