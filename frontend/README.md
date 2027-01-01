@@ -36,7 +36,7 @@ cp .env.example .env.local
 # VITE_BACKEND_API_URL defaults to http://localhost:3000
 ```
 
-- `VITE_BACKEND_API_URL` — browser-visible base URL of the NestJS API. It is inlined at build time, so set it before `pnpm build` for production builds.
+- `VITE_BACKEND_API_URL` — browser-visible base URL of the NestJS API. It is inlined at build time, so set it before `pnpm build` for production builds. On Vercel, leave it unset: the build then calls `/api/...` on the same origin and `vercel.json` proxies `/api/*` to the backend and rewrites other paths to `/index.html` for client-side routing. Same-origin API calls make the httpOnly session cookies first-party, so admin login works in all browsers.
 - The backend must allow the frontend origin in `CORS_ORIGINS` (defaults to `http://localhost:3001`) with credentials enabled. Auth session cookies are httpOnly and sent with every API request using `credentials: "include"`.
 
 ## Backend integration

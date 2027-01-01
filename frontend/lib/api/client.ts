@@ -1,7 +1,12 @@
+/**
+ * In production the API is served from the same origin through a rewrite
+ * (see vercel.json), so session cookies stay first-party. In development it
+ * defaults to the local NestJS server.
+ */
 const configuredBaseUrl =
   import.meta.env.VITE_BACKEND_API_URL ??
   import.meta.env.VITE_API_BASE_URL ??
-  "http://localhost:3000";
+  (import.meta.env.PROD ? "" : "http://localhost:3000");
 
 /** Base URL of the NestJS backend API (browser-visible). */
 export const API_BASE_URL = configuredBaseUrl.replace(/\/+$/, "");
